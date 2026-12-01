@@ -326,8 +326,17 @@ function makeFigurine(overlay: boolean): Figurine {
   return { group, mats, legs };
 }
 
-export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+/**
+ * `allowSoftware` lets a forced 3D view run on a software-drawn WebGL context; by default that case throws,
+ * so the caller falls back to the flat safe mode instead of crawling at a few frames a second.
+ */
+export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = false): Renderer3D {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance',
+    failIfMajorPerformanceCaveat: !allowSoftware,
+  });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.82;
@@ -576,9 +585,19 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
   beamSpillMat.uniforms.strength.value = 0.16;
 
   /** Textures made for the current level only; released when the next level is built. */
-  const levelTextures: THREE.Texture[] = [];
+  let levelTextures: THREE.Texture[] = [];
+  /** The previous level, kept until the new one has drawn once so its shader programs stay cached. */
+  const retired: { group: THREE.Object3D; textures: THREE.Texture[] }[] = [];
+  /** A fixed set of watcher glow lights. The light count never changes, so no map or throw forces a shader rebuild. */
+  const RIG_LIGHTS = 4;
+  const rigLights: THREE.PointLight[] = [];
+  for (let i = 0; i < RIG_LIGHTS; i++) {
+    const light = new THREE.PointLight(C.orange, 0, 200, 1.6);
+    scene.add(light);
+    rigLights.push(light);
+  }
 
-  function disposeGroup(g: THREE.Object3D): void {
+  function disposeGroup(g: THREE.Object3D, textures: THREE.Texture[]): void {
     g.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
@@ -586,15 +605,16 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
       // Shared materials (beams) live for the whole session; per-level ones go with the level.
       for (const m of mats) if (m !== beamFloorMat && m !== beamSpillMat && m !== beamVolumeMat) m.dispose();
     });
-    levelTextures.forEach((t) => t.dispose());
-    levelTextures.length = 0;
+    textures.forEach((t) => t.dispose());
   }
 
   function buildLevel(level: Level): void {
     if (levelGroup) {
       scene.remove(levelGroup);
-      disposeGroup(levelGroup);
+      retired.push({ group: levelGroup, textures: levelTextures });
+      levelTextures = [];
     }
+    rigLights.forEach((l) => (l.intensity = 0));
     rigs.length = 0;
     beacons.length = 0;
     levelGroup = new THREE.Group();
@@ -773,9 +793,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
       glow.position.x = 26;
       head.add(glow);
       group.add(head);
-      const light = new THREE.PointLight(C.orange, 1.2, 200, 1.6);
-      light.position.set(0, EYE_HEIGHT, 0);
-      group.add(light);
+      const light = rigLights[rigs.length % RIG_LIGHTS];
+      light.intensity = 1.2;
+      light.position.copy(at(w, EYE_HEIGHT * 1.5));
       levelGroup.add(group);
 
       const spill = new THREE.Mesh(new THREE.BufferGeometry(), beamSpillMat);
@@ -888,7 +908,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
     canister.add(halo);
   }
   const canisterLight = new THREE.PointLight(C.cyan, 0, 380, 1.4);
-  canister.add(canisterLight);
+  // In the scene, not on the canister: a light that appears with the throw would change the light count.
+  scene.add(canisterLight);
   canister.visible = false;
   scene.add(canister);
 
@@ -1225,6 +1246,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
     const k = Math.min(1, state.phaseTime / state.flightDuration);
     const hop = Math.sin(Math.PI * ((k * (state.thrown.bounces + 1)) % 1)) * 34 * (1 - k * 0.6);
     canister.position.copy(at(state.canister, 8 + hop));
+    canisterLight.position.copy(canister.position);
     canister.rotation.set(state.phaseTime * 9, state.phaseTime * 14, 0);
     // A glowing trail: the last stretch of the real throw path behind the canister.
     const thrown = state.thrown;
@@ -1491,6 +1513,10 @@ export function createRenderer3D(canvas: HTMLCanvasElement): Renderer3D {
       updateEffects(state);
       updateCamera(state);
       composer.render();
+      if (retired.length) {
+        for (const old of retired) disposeGroup(old.group, old.textures);
+        retired.length = 0;
+      }
     },
     screenToWorld(clientX, clientY) {
       const box = canvas.getBoundingClientRect();

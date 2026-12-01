@@ -53,7 +53,7 @@ if (params.get('r') !== '2d' && (params.get('r') === '3d' || !readSafe())) {
     const canvas3d = document.createElement('canvas');
     canvas3d.id = 'world3d';
     canvas.insertAdjacentElement('beforebegin', canvas3d);
-    r3d = createRenderer3D(canvas3d);
+    r3d = createRenderer3D(canvas3d, params.get('r') === '3d');
     canvas.style.display = 'none';
     document.body.classList.add('r3d');
     canvas3d.addEventListener('webglcontextlost', (event) => {
@@ -89,15 +89,21 @@ function useFullGraphics(): void {
 }
 
 // Frame-rate watchdog: three slow 2-second windows in a row (under 28 fps) switch to safe mode.
-const watchdog = { start: 0, frames: 0, strikes: 0, since: performance.now() };
+const watchdog = { start: 0, frames: 0, strikes: 0, stalls: 0, since: performance.now() };
 function watchFrameRate(now: number, gap: number): void {
   if (!r3d || document.hidden || now - watchdog.since < 4000) return;
   if (gap > 400) {
-    // A long pause is a hidden tab or a debugger, not a slow GPU: start the window again.
+    // One long pause is a hidden tab or a debugger, not a slow GPU: start the window again.
+    // Several in a row is a machine that cannot draw the 3D scene at all.
+    if (++watchdog.stalls >= 6) {
+      useSafeMode('graphics too slow');
+      return;
+    }
     watchdog.start = now;
     watchdog.frames = 0;
     return;
   }
+  watchdog.stalls = 0;
   if (!watchdog.start) watchdog.start = now;
   watchdog.frames++;
   const span = now - watchdog.start;

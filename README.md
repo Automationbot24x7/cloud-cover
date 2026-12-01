@@ -25,10 +25,10 @@ Fans in a booth line have a minute or two, no tutorial and one hand on a mouse. 
 
 - **Attract screen** with today's top five, and an automatic return to it after each run or 45 seconds without input.
 - **Live spectator screen** (`board.html`): open it in a second window, drag it to the other monitor, press F11. The queue watches the current run live (map, aim, live % hidden, the cloud, who got through) beside today's top 10. It talks to the game on the same machine with no network, and shows "NEXT UP: YOU" between players.
-- **Safe mode for any laptop.** If the machine has no 3D graphics, the graphics driver resets, or the frame rate stays low, the game switches itself to a flat 2D renderer with identical rules and scores. Staff can switch by hand with Ctrl+Shift+G or from the staff panel; `?r=2d` forces it.
+- **Safe mode for any laptop.** If the machine has no 3D graphics (or only slow software drawing), the graphics driver resets, or the frame rate stays low, the game switches itself to a flat 2D renderer with identical rules and scores. Staff can switch by hand with Ctrl+Shift+G or from the staff panel; `?r=2d` forces it.
 - **Works offline** once loaded (installable web app with a service worker). Scores are stored locally.
 - **Hidden staff panel: Ctrl+Shift+O.** Today's runs, best and average; reset to title; open the spectator window; sound on/off; 3D or safe mode; download today's scores as CSV; clear today's board (two clicks).
-- **Soak tested:** 60 full runs back to back with GPU memory flat and no errors (`tools/soak.mjs` in the build notes).
+- **Soak tested:** 60 full runs back to back with GPU memory flat and no errors. A slow-laptop check (processor slowed four times) stays smooth, with no stutter between maps or on a throw.
 - **Three-letter tag entry** by mouse or keyboard, with a rank title for the run.
 
 ## How it works

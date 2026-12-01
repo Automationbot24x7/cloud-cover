@@ -73,7 +73,7 @@ caught two of our own hand-made maps (task 006).
 ## By the numbers
 
 - 8 Junie tasks, each with a written brief and its own commit; the last one run through JetBrains Air.
-- 135 unit tests; 18 maps, each proven fair by the solver.
+- 138 unit tests; 18 maps, each proven fair by the solver.
 - 22 inspection findings fixed, then 3, then 0.
 - 60 full runs back to back in an automated soak test, with GPU memory flat and no errors.
 
