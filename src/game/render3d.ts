@@ -284,18 +284,24 @@ export interface Renderer3D {
 
 interface Figurine {
   group: THREE.Group;
+  /** The posed body inside the group: it leans into a run and topples when the runner is tagged out. */
+  body: THREE.Group;
   mats: THREE.MeshStandardMaterial[];
   legs: THREE.Mesh[];
+  arms: THREE.Mesh[];
 }
 
 /**
- * A small white ceramic runner with sky-blue trim, built from simple shapes (body, head, cap, waist band, legs).
+ * A small ceramic runner built from simple shapes: blue helmet with a white stripe and a dark visor, blue vest, white
+ * shoulder pads, swinging arms and a navy pack, so it reads as a person from the game's high camera.
  * `overlay` draws it without depth testing so the squad stays visible through the smoke.
  */
 function makeFigurine(overlay: boolean): Figurine {
   const ceramic = new THREE.MeshStandardMaterial({ color: C.ceramic, roughness: 0.32, metalness: 0.02 });
-  const trim = new THREE.MeshStandardMaterial({ color: C.sky, roughness: 0.4, metalness: 0.05 });
-  const mats = [ceramic, trim];
+  const trim = new THREE.MeshStandardMaterial({ color: 0x2f8ef0, roughness: 0.4, metalness: 0.05 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x12305c, roughness: 0.35, metalness: 0.1 });
+  const glow = new THREE.MeshStandardMaterial({ color: C.cyan, emissive: C.cyan, emissiveIntensity: 0.9, roughness: 0.4 });
+  const mats = [ceramic, trim, dark, glow];
   if (overlay) {
     for (const m of mats) {
       m.transparent = true;
@@ -304,26 +310,42 @@ function makeFigurine(overlay: boolean): Figurine {
     }
   }
   const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, order: number): THREE.Mesh => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.castShadow = !overlay;
     if (overlay) m.renderOrder = order;
-    group.add(m);
+    body.add(m);
     return m;
   };
-  const legs = [
-    add(new THREE.CapsuleGeometry(3.6, 7, 4, 8), ceramic, 0, 7, -4.6, 9),
-    add(new THREE.CapsuleGeometry(3.6, 7, 4, 8), ceramic, 0, 7, 4.6, 9),
-  ];
-  add(new THREE.CapsuleGeometry(8.5, 12, 6, 12), ceramic, 0, 21, 0, 10);
-  const band = add(new THREE.TorusGeometry(8.7, 2.1, 8, 24), trim, 0, 16, 0, 11);
-  band.rotation.x = Math.PI / 2;
-  add(new THREE.SphereGeometry(10, 18, 14), ceramic, 1, 40, 0, 12);
-  // A small sky-blue cap at the back of the head, so the white figurine still reads from above.
-  const cap = add(new THREE.SphereGeometry(10.6, 18, 8, 0, Math.PI * 2, 0, Math.PI / 4.2), trim, -2, 41, 0, 13);
-  cap.rotation.z = 0.9;
-  return { group, mats, legs };
+  // The runner faces +x. Legs and arms pivot at the hip and shoulder so they can swing.
+  const limb = (r: number, len: number, mat: THREE.Material, y: number, z: number, order: number): THREE.Mesh => {
+    const geo = new THREE.CapsuleGeometry(r, len, 4, 8);
+    geo.translate(0, -(len / 2 + r * 0.4), 0);
+    return add(geo, mat, 0, y, z, order);
+  };
+  const legs = [limb(3.7, 8, dark, 15, -4.8, 9), limb(3.7, 8, dark, 15, 4.8, 9)];
+  // Torso: wider across the shoulders than it is deep, with a blue vest over white.
+  const torso = add(new THREE.CapsuleGeometry(7.6, 9, 6, 12), dark, 0, 22, 0, 10);
+  torso.scale.set(0.82, 1, 1.22);
+  const vest = add(new THREE.CapsuleGeometry(8.1, 4.5, 6, 12), trim, 0, 25, 0, 11);
+  vest.scale.set(0.86, 1, 1.26);
+  add(new THREE.SphereGeometry(5, 12, 10), ceramic, 0, 30, -10.8, 12);
+  add(new THREE.SphereGeometry(5, 12, 10), ceramic, 0, 30, 10.8, 12);
+  const arms = [limb(3, 8, dark, 30, -11.8, 11), limb(3, 8, dark, 30, 11.8, 11)];
+  // A navy pack with a small light, so the back of the runner is unmistakable from above.
+  add(new THREE.BoxGeometry(7, 12, 12), dark, -8.2, 25, 0, 11);
+  add(new THREE.SphereGeometry(1.9, 8, 8), glow, -12, 28, 0, 12);
+  // Helmet: bright blue, with a white stripe over the top and a dark visor at the front. Strong colours, because
+  // white on the sand floor disappears from the high camera.
+  add(new THREE.SphereGeometry(9.8, 18, 14), trim, 1, 41, 0, 13);
+  const stripe = add(new THREE.TorusGeometry(9.6, 2.5, 8, 20, Math.PI), ceramic, 1, 41, 0, 14);
+  stripe.rotation.set(0, 0, 0);
+  const visor = add(new THREE.SphereGeometry(6.4, 14, 10), dark, 6.6, 41, 0, 14);
+  visor.scale.set(0.62, 0.5, 1.18);
+  return { group, body, mats, legs, arms };
 }
 
 /**
@@ -966,7 +988,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   const runners: { fig: Figurine; shadow: THREE.Mesh; halo: THREE.Mesh }[] = [];
   for (let i = 0; i < 5; i++) {
     const fig = makeFigurine(true);
-    fig.group.scale.setScalar(1.55);
+    fig.group.scale.setScalar(1.75);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(22, 24),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
@@ -986,7 +1008,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   tag.className = 'world-tag';
   tag.hidden = true;
   canvas.parentElement?.appendChild(tag);
-  // "YOU" above the thrower while aiming, and a short "SPOTTED" flash over each runner a watcher catches.
+  // "YOU" above the thrower while aiming, and a short "OUT" flash over each runner a camera tags.
   const you = document.createElement('div');
   you.className = 'world-you';
   you.textContent = 'YOU';
@@ -995,7 +1017,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   const spotTags = Array.from({ length: 5 }, () => {
     const d = document.createElement('div');
     d.className = 'world-spotted';
-    d.textContent = 'SPOTTED';
+    d.textContent = 'OUT';
     d.hidden = true;
     canvas.parentElement?.appendChild(d);
     return d;
@@ -1357,6 +1379,14 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     l.renderOrder = 10;
     seenLines.push(l);
   }
+  // The tag itself: a short, thick orange bolt from the camera to the runner it caught.
+  const boltLines: Line2[] = [];
+  for (let i = 0; i < 5; i++) {
+    const l = makeLine(C.orange, 12, false, 1);
+    (l.material as LineMaterial).depthTest = false;
+    l.renderOrder = 11;
+    boltLines.push(l);
+  }
 
   function updateRunners(state: GameState): void {
     const poses = squadPoses(state, 1.75);
@@ -1365,8 +1395,14 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       // Inside the cloud: draw faint, so "hidden" reads as hidden while the player can still count heads.
       const hidden = !!cloud && Math.hypot(p.x - cloud.center.x, p.y - cloud.center.y) < cloud.radius * 0.95;
       const line = seenLines[i];
+      const bolt = boltLines[i];
       line.visible = false;
-      if (p.spotted && (state.phase === 'reveal' || state.phase === 'result')) {
+      bolt.visible = false;
+      const running = state.phase === 'reveal' || state.phase === 'result';
+      if (!running || !p.spotted) spottedAt[i] = -1;
+      else if (spottedAt[i] < 0) spottedAt[i] = state.clock;
+      const since = spottedAt[i] < 0 ? -1 : state.clock - spottedAt[i];
+      if (p.spotted && running) {
         const clouds = cloud ? [cloud] : [];
         const seer = state.level.watchers.find((w) => {
           const d = Math.hypot(p.x - w.x, p.y - w.y) || 1;
@@ -1375,30 +1411,49 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
           return !clouds.some((c) => segmentCircleEntry(w, p, c.center, c.radius));
         });
         if (seer) {
+          // The bolt flashes for a fifth of a second; a thin red line then stays so the player can read who saw whom.
           setLine(line, [seer, p], EYE_HEIGHT * 0.6);
-          (line.material as LineMaterial).opacity = 0.6 + 0.4 * Math.sin(state.clock * 14);
+          (line.material as LineMaterial).opacity = since < 0.2 ? 0 : 0.35 + 0.2 * Math.sin(state.clock * 10);
+          if (since >= 0 && since < 0.2) {
+            setLine(bolt, [seer, p], EYE_HEIGHT * 0.6);
+            const k = since / 0.2;
+            (bolt.material as LineMaterial).linewidth = 14 - 9 * k;
+            (bolt.material as LineMaterial).opacity = 1 - k * k;
+          }
         }
       }
       const r = runners[i];
       const show = state.phase !== 'summary' && state.phase !== 'attract';
       r.fig.group.visible = r.shadow.visible = show;
-      const bob = p.running ? Math.abs(Math.sin(state.clock * 16 + i)) * 4 : 0;
+      // Tagged out: the figurine is knocked backwards, lands flat with one small bounce and stays down.
+      const fall = since < 0 ? 0 : Math.min(1, since / 0.34);
+      const drop = fall * fall;
+      const settle = since > 0.34 ? Math.max(0, 1 - (since - 0.34) / 0.25) * Math.abs(Math.sin((since - 0.34) * 22)) * 0.12 : 0;
+      const tip = drop * 1.5 - settle;
+      const bob = p.running && since < 0 ? Math.abs(Math.sin(state.clock * 16 + i)) * 4 : 0;
       r.fig.group.position.copy(at(p, 1 + p.hop + bob));
-      const stride = p.running ? Math.sin(state.clock * 18 + i * 1.7) : 0;
-      r.fig.group.rotation.set(0, -p.heading, stride * 0.12);
-      r.fig.legs[0].rotation.z = stride * 0.7;
-      r.fig.legs[1].rotation.z = -stride * 0.7;
+      const stride = p.running && since < 0 ? Math.sin(state.clock * 18 + i * 1.7) : 0;
+      r.fig.group.rotation.set(0, -p.heading, 0);
+      // Lean into the run; when tagged, rotate back about the feet and lift so the body rests on the floor.
+      r.fig.body.rotation.z = since < 0 ? (p.running ? -0.22 : 0) + stride * 0.06 : tip;
+      r.fig.body.position.set(since < 0 ? 0 : -drop * 6, since < 0 ? 0 : drop * 7.5, 0);
+      r.fig.legs[0].rotation.z = stride * 0.8;
+      r.fig.legs[1].rotation.z = -stride * 0.8;
+      r.fig.arms[0].rotation.z = -stride * 0.9 + (since >= 0 ? -drop * 1.2 : 0);
+      r.fig.arms[1].rotation.z = stride * 0.9 + (since >= 0 ? -drop * 1.2 : 0);
       const opacity = p.spotted ? 1 : hidden ? 0.45 : p.alpha;
-      r.fig.mats[0].opacity = r.fig.mats[1].opacity = opacity;
-      r.fig.mats[0].color.set(p.spotted ? 0xffb3ba : C.ceramic);
+      for (const m of r.fig.mats) m.opacity = opacity;
+      r.fig.mats[0].color.set(p.spotted ? 0xffc2c7 : C.ceramic);
+      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : 0x2f8ef0);
+      r.fig.mats[3].emissiveIntensity = p.spotted ? 0 : 0.9;
       r.shadow.position.copy(at({ x: p.x + 4, y: p.y + 6 }, 0.5));
+      // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
       r.halo.visible = show && p.spotted;
       r.halo.position.copy(at(p, 1));
+      const ringK = since < 0 ? 0 : Math.min(1, since / 0.3);
+      r.halo.scale.setScalar(0.5 + 1.1 * (1 - Math.pow(1 - ringK, 3)));
+      (r.halo.material as THREE.MeshBasicMaterial).opacity = 0.75 - 0.5 * ringK;
       const tagEl = spotTags[i];
-      const running = state.phase === 'reveal' || state.phase === 'result';
-      if (!running || !p.spotted) spottedAt[i] = -1;
-      else if (spottedAt[i] < 0) spottedAt[i] = state.clock;
-      const since = spottedAt[i] < 0 ? -1 : state.clock - spottedAt[i];
       tagEl.hidden = since < 0 || since > 1.1;
       if (!tagEl.hidden) {
         const sp = project(p, 40);
