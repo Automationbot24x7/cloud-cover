@@ -255,6 +255,45 @@ export function visibilityFan(
   return points;
 }
 
+/**
+ * The camera's view drawn from the very sight lines the score uses: one ray to each scored sample point on the crossing,
+ * with a few rays between neighbours so wall and cloud edges stay smooth. A sliver that slips between two blocked
+ * samples is cut short, so a beam can only reach the lane where a scored sight line is open.
+ */
+export function sampleFan(origin: Vec, samples: Vec[], walls: Segment[], clouds: Cloud[], maxDistance: number, sub = 3): Vec[] {
+  const cast = (target: Vec): { dir: Vec; d: number; reach: number } => {
+    const dx = target.x - origin.x;
+    const dy = target.y - origin.y;
+    const reach = Math.hypot(dx, dy) || 1;
+    const dir = { x: dx / reach, y: dy / reach };
+    const hit = raycast(origin, dir, maxDistance, walls);
+    let d = hit ? hit.distance : maxDistance;
+    const end = { x: origin.x + dir.x * d, y: origin.y + dir.y * d };
+    for (const cloud of clouds) {
+      const entry = segmentCircleEntry(origin, end, cloud.center, cloud.radius);
+      if (entry) d = Math.min(d, Math.hypot(entry.x - origin.x, entry.y - origin.y));
+    }
+    return { dir, d, reach };
+  };
+  const main = samples.map(cast);
+  const points: Vec[] = [];
+  main.forEach((m, i) => {
+    points.push({ x: origin.x + m.dir.x * m.d, y: origin.y + m.dir.y * m.d });
+    const next = main[i + 1];
+    if (!next) return;
+    const eitherOpen = m.d >= m.reach - 1e-3 || next.d >= next.reach - 1e-3;
+    // How far along its own sight line each blocked neighbour got; an in-between ray may go no further than that.
+    const cap = Math.max(m.d / m.reach, next.d / next.reach);
+    for (let k = 1; k <= sub; k++) {
+      const t = k / (sub + 1);
+      const c = cast({ x: samples[i].x + (samples[i + 1].x - samples[i].x) * t, y: samples[i].y + (samples[i + 1].y - samples[i].y) * t });
+      const d = eitherOpen ? c.d : Math.min(c.d, cap * c.reach);
+      points.push({ x: origin.x + c.dir.x * d, y: origin.y + c.dir.y * d });
+    }
+  });
+  return points;
+}
+
 interface WatcherRig {
   spill: THREE.Mesh;
   group: THREE.Group;
@@ -1103,25 +1142,20 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   function updateWatchers(state: GameState): void {
     const level = state.level;
     const { a, b } = level.crossing;
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const clouds = activeClouds(state);
     const showBeams = state.phase !== 'summary';
     level.watchers.forEach((w, i) => {
       const rig = rigs[i];
       if (!rig) return;
-      // The fan opens wide enough to cover the whole crossing, plus a margin.
-      const angA = Math.atan2(a.y - w.y, a.x - w.x);
-      const angB = Math.atan2(b.y - w.y, b.x - w.x);
-      const angM = Math.atan2(mid.y - w.y, mid.x - w.x);
-      const wrap = (v: number): number => Math.atan2(Math.sin(v), Math.cos(v));
-      const span = Math.max(Math.abs(wrap(angA - angM)), Math.abs(wrap(angB - angM)));
-      // Dim spill: the whole searchlight, out to the walls.
+      // The camera watches exactly the scored stretch of the crossing, through the same sample points the score uses.
+      // No margin and no light on the safe pads, so a beam on the lane always means a sight line that counts.
+      // Dim spill: the same cone, out to the walls.
       const reach = Math.max(Math.hypot(a.x - w.x, a.y - w.y), Math.hypot(b.x - w.x, b.y - w.y)) + 160;
-      const spillPts = visibilityFan(w, mid, span + 0.12, 72, state.walls, clouds, reach);
+      const spillPts = sampleFan(w, state.samples, state.walls, clouds, reach, 2);
       setFan(rig.spill, w, spillPts, 0.4, false, 0);
       // Bright fan: only what the watcher can see of the crossing, stopping just past the lane,
       // so lit = dangerous and nothing else glows.
-      const raw = visibilityFan(w, mid, span + 0.02, 96, state.walls, clouds, 1900);
+      const raw = sampleFan(w, state.samples, state.walls, clouds, 1900, 3);
       const pts = raw.map((q) => {
         const dx = q.x - w.x;
         const dy = q.y - w.y;
