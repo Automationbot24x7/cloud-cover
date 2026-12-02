@@ -1,5 +1,3 @@
-import floorUrl from '../assets/floor.jpg';
-import roofUrl from '../assets/roof.jpg';
 import runnerUrl from '../assets/runner.png';
 import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
@@ -32,31 +30,28 @@ function loadImage(url: string): HTMLImageElement {
   return img;
 }
 const ART = {
-  floor: loadImage(floorUrl),
-  roof: loadImage(roofUrl),
   runner: loadImage(runnerUrl),
   smoke: [loadImage(smokeAUrl), loadImage(smokeBUrl)],
 };
-const patterns = new WeakMap<CanvasRenderingContext2D, { floor?: CanvasPattern; roof?: CanvasPattern }>();
 
-/** A repeating pattern for a loaded texture, scaled to `size` world units per tile. */
-function patternFor(ctx: CanvasRenderingContext2D, key: 'floor' | 'roof', size: number): CanvasPattern | null {
-  const img = ART[key];
-  if (!img.complete || img.naturalWidth === 0) return null;
-  let cache = patterns.get(ctx);
-  if (!cache) {
-    cache = {};
-    patterns.set(ctx, cache);
-  }
-  let pat = cache[key];
-  if (!pat) {
-    pat = ctx.createPattern(img, 'repeat') ?? undefined;
-    if (!pat) return null;
-    pat.setTransform(new DOMMatrix().scale(size / img.naturalWidth));
-    cache[key] = pat;
-  }
-  return pat;
-}
+/** The flat safe mode's daylight palette: the same sunlit sky-deck as the 3D view, seen from straight above. */
+const DAY = {
+  skyTop: '#a9cdee',
+  skyBottom: '#e4f0fb',
+  sand: '#e3d7bf',
+  sandEdge: '#d3c5a8',
+  tile: 'rgba(70, 64, 52, 0.2)',
+  rail: '#f2f5f8',
+  railGlass: 'rgba(90, 170, 240, 0.55)',
+  slateTop: '#6d798d',
+  slateBottom: '#4d586c',
+  slateEdge: '#dfe6ee',
+  shadow: 'rgba(70, 52, 24, 0.3)',
+  ink: '#0b2a55',
+  blue: '#1479ff',
+  orange: '255, 122, 46',
+  green: '#0c9c74',
+} as const;
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
@@ -75,69 +70,69 @@ function poly(ctx: CanvasRenderingContext2D, pts: Vec[], dx = 0, dy = 0): void {
 
 function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number): void {
   const g = ctx.createLinearGradient(0, 0, 0, WORLD.h);
-  g.addColorStop(0, COLOR.bgTop);
-  g.addColorStop(1, COLOR.bgBottom);
+  g.addColorStop(0, DAY.skyTop);
+  g.addColorStop(1, DAY.skyBottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, WORLD.w, WORLD.h);
 
-  // Soft light pooling in the arena so the field reads as a lit floor.
-  const glow = ctx.createRadialGradient(WORLD.w / 2, WORLD.h / 2 + 30, 60, WORLD.w / 2, WORLD.h / 2 + 30, 900);
-  glow.addColorStop(0, 'rgba(40, 110, 200, 0.22)');
-  glow.addColorStop(1, 'rgba(40, 110, 200, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, WORLD.w, WORLD.h);
+  // Slow clouds below the deck: cheap life around the play field.
+  for (let i = 0; i < 5; i++) {
+    const y = 90 + i * 190 + Math.sin(clock * 0.1 + i * 2.1) * 24;
+    const x = ((clock * (7 + i * 3) + i * 520) % (WORLD.w + 900)) - 450;
+    const puff = ctx.createRadialGradient(x, y, 20, x, y, 330);
+    puff.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
+    puff.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = puff;
+    ctx.fillRect(x - 330, y - 330, 660, 660);
+  }
+
+  // The deck's drop shadow on the clouds.
+  ctx.fillStyle = 'rgba(40, 70, 110, 0.18)';
+  ctx.beginPath();
+  ctx.roundRect(ARENA.x + 14, ARENA.y + 20, ARENA.w, ARENA.h, 10);
+  ctx.fill();
 
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h, 6);
   ctx.clip();
-  const floor = patternFor(ctx, 'floor', 360);
-  if (floor) {
-    ctx.fillStyle = floor;
-    ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
-    // Keep the floor quiet so the pieces read: pull it back towards the backdrop colour.
-    const veil = ctx.createRadialGradient(WORLD.w / 2, WORLD.h / 2, 120, WORLD.w / 2, WORLD.h / 2, 980);
-    veil.addColorStop(0, 'rgba(8, 26, 56, 0.28)');
-    veil.addColorStop(1, 'rgba(4, 12, 28, 0.62)');
-    ctx.fillStyle = veil;
-    ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
-  }
-  ctx.strokeStyle = COLOR.grid;
-  ctx.lineWidth = 1;
+  // Sand tiles, a touch brighter in the middle like a sunlit floor.
+  const sand = ctx.createRadialGradient(WORLD.w / 2, WORLD.h / 2, 120, WORLD.w / 2, WORLD.h / 2, 1000);
+  sand.addColorStop(0, DAY.sand);
+  sand.addColorStop(1, DAY.sandEdge);
+  ctx.fillStyle = sand;
+  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
+  ctx.strokeStyle = DAY.tile;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  for (let x = ARENA.x; x <= ARENA.x + ARENA.w; x += 50) {
+  for (let x = ARENA.x; x <= ARENA.x + ARENA.w; x += 100) {
     ctx.moveTo(x, ARENA.y);
     ctx.lineTo(x, ARENA.y + ARENA.h);
   }
-  for (let y = ARENA.y + 40; y <= ARENA.y + ARENA.h; y += 50) {
+  for (let y = ARENA.y + 40; y <= ARENA.y + ARENA.h; y += 100) {
     ctx.moveTo(ARENA.x, y);
     ctx.lineTo(ARENA.x + ARENA.w, y);
   }
   ctx.stroke();
-
-  // Slow drifting haze bands: cheap life in the background.
-  for (let i = 0; i < 3; i++) {
-    const y = ARENA.y + 140 + i * 230 + Math.sin(clock * 0.15 + i * 2.1) * 30;
-    const x = ((clock * (9 + i * 4) + i * 600) % (ARENA.w + 800)) - 400 + ARENA.x;
-    const haze = ctx.createRadialGradient(x, y, 10, x, y, 380);
-    haze.addColorStop(0, 'rgba(150, 200, 255, 0.045)');
-    haze.addColorStop(1, 'rgba(150, 200, 255, 0)');
-    ctx.fillStyle = haze;
-    ctx.fillRect(x - 380, y - 380, 760, 760);
-  }
   ctx.restore();
 
-  ctx.strokeStyle = COLOR.arenaEdge;
-  ctx.lineWidth = 3;
+  // The glass edge you bank off: a pale rail with a blue glass line inside it.
+  ctx.strokeStyle = DAY.rail;
+  ctx.lineWidth = 9;
   ctx.beginPath();
-  ctx.roundRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h, 6);
+  ctx.roundRect(ARENA.x - 3, ARENA.y - 3, ARENA.w + 6, ARENA.h + 6, 8);
+  ctx.stroke();
+  ctx.strokeStyle = DAY.railGlass;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(ARENA.x + 2, ARENA.y + 2, ARENA.w - 4, ARENA.h - 4, 5);
   ctx.stroke();
 }
 
 function drawBlocks(ctx: CanvasRenderingContext2D, state: GameState): void {
   for (const block of state.level.blocks) {
     poly(ctx, block, 12, 16);
-    ctx.fillStyle = COLOR.blockShadow;
+    ctx.fillStyle = DAY.shadow;
     ctx.fill();
   }
   for (const block of state.level.blocks) {
@@ -148,27 +143,16 @@ function drawBlocks(ctx: CanvasRenderingContext2D, state: GameState): void {
       maxY = Math.max(maxY, p.y);
     }
     const g = ctx.createLinearGradient(0, minY, 0, maxY);
-    g.addColorStop(0, COLOR.blockTop);
-    g.addColorStop(1, COLOR.blockBottom);
+    g.addColorStop(0, DAY.slateTop);
+    g.addColorStop(1, DAY.slateBottom);
     poly(ctx, block);
     ctx.fillStyle = g;
     ctx.fill();
-    const roof = patternFor(ctx, 'roof', 220);
-    if (roof) {
-      ctx.fillStyle = roof;
-      ctx.fill();
-      // Light from the top edge so roofs read as raised.
-      const shade = ctx.createLinearGradient(0, minY, 0, maxY);
-      shade.addColorStop(0, 'rgba(160, 200, 255, 0.10)');
-      shade.addColorStop(1, 'rgba(4, 12, 28, 0.30)');
-      ctx.fillStyle = shade;
-      ctx.fill();
-    }
 
     // Roof hatching, clipped to the block.
     ctx.save();
     ctx.clip();
-    ctx.strokeStyle = 'rgba(160, 200, 255, 0.07)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     for (let k = -900; k < 1700; k += 26) {
@@ -179,8 +163,8 @@ function drawBlocks(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.restore();
 
     poly(ctx, block);
-    ctx.strokeStyle = COLOR.blockEdge;
-    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = DAY.slateEdge;
+    ctx.globalAlpha = 0.95;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -201,9 +185,9 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.translate(a.x, a.y);
   ctx.rotate(Math.atan2(uy, ux));
 
-  ctx.fillStyle = 'rgba(25, 167, 255, 0.10)';
+  ctx.fillStyle = 'rgba(47, 140, 230, 0.3)';
   ctx.fillRect(0, -half, len, half * 2);
-  ctx.strokeStyle = 'rgba(127, 224, 255, 0.55)';
+  ctx.strokeStyle = 'rgba(20, 100, 200, 0.7)';
   ctx.lineWidth = 2;
   ctx.setLineDash([10, 10]);
   ctx.beginPath();
@@ -217,7 +201,7 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   // Chevrons flowing in the direction the squad will run.
   const gap = 44;
   const offset = (state.clock * 60) % gap;
-  ctx.strokeStyle = 'rgba(127, 224, 255, 0.5)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -234,8 +218,8 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   // Safe pads: where the squad waits and where it is headed.
   for (const x0 of [-70, len + 4]) {
-    ctx.fillStyle = 'rgba(25, 167, 255, 0.16)';
-    ctx.strokeStyle = 'rgba(127, 224, 255, 0.8)';
+    ctx.fillStyle = 'rgba(159, 178, 198, 0.85)';
+    ctx.strokeStyle = 'rgba(20, 100, 200, 0.8)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.roundRect(x0, -44, 66, 88, 10);
@@ -256,8 +240,8 @@ function drawDangerFans(ctx: CanvasRenderingContext2D, state: GameState, alpha: 
   for (let w = 0; w < state.level.watchers.length; w++) {
     const from = state.level.watchers[w];
     const pulse = 0.85 + 0.15 * Math.sin(state.clock * 3 + w * 1.7);
-    ctx.fillStyle = `rgba(255, 90, 106, ${0.13 * alpha * pulse})`;
-    ctx.strokeStyle = `rgba(255, 90, 106, ${0.5 * alpha})`;
+    ctx.fillStyle = `rgba(${DAY.orange}, ${0.26 * alpha * pulse})`;
+    ctx.strokeStyle = `rgba(${DAY.orange}, ${0.7 * alpha})`;
     ctx.lineWidth = 1.5;
     let runStart = -1;
     for (let i = 0; i <= perWatcher; i++) {
@@ -299,15 +283,15 @@ function drawScanBeams(ctx: CanvasRenderingContext2D, state: GameState, alpha: n
     const idx = open[Math.min(open.length - 1, Math.floor(t * open.length))];
     const to = state.samples[idx];
     const g = ctx.createLinearGradient(from.x, from.y, to.x, to.y);
-    g.addColorStop(0, `rgba(255, 90, 106, ${0.9 * alpha})`);
-    g.addColorStop(1, `rgba(255, 90, 106, ${0.15 * alpha})`);
+    g.addColorStop(0, `rgba(${DAY.orange}, ${alpha})`);
+    g.addColorStop(1, `rgba(${DAY.orange}, ${0.35 * alpha})`);
     ctx.strokeStyle = g;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
     ctx.stroke();
-    ctx.fillStyle = `rgba(255, 90, 106, ${0.8 * alpha})`;
+    ctx.fillStyle = `rgba(${DAY.orange}, ${0.9 * alpha})`;
     ctx.beginPath();
     ctx.arc(to.x, to.y, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -320,7 +304,7 @@ function drawLiveBlocked(ctx: CanvasRenderingContext2D, state: GameState, alpha:
   const live = state.live;
   if (!live) return;
   ctx.save();
-  ctx.strokeStyle = `rgba(61, 242, 180, ${0.35 * alpha})`;
+  ctx.strokeStyle = `rgba(12, 156, 116, ${0.5 * alpha})`;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (const line of live.lines) {
@@ -400,7 +384,7 @@ function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.save();
     ctx.translate(w.x, w.y);
 
-    ctx.strokeStyle = `rgba(255, 90, 106, ${0.25 + 0.25 * pulse})`;
+    ctx.strokeStyle = `rgba(${DAY.orange}, ${0.45 + 0.3 * pulse})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, 30 + pulse * 6, 0, Math.PI * 2);
@@ -408,19 +392,19 @@ function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
 
     ctx.rotate(angle);
     // Barrel pointing at the crossing.
-    ctx.fillStyle = COLOR.coral;
+    ctx.fillStyle = `rgb(${DAY.orange})`;
     ctx.beginPath();
-    ctx.roundRect(8, -4, 34, 8, 3);
+    ctx.roundRect(8, -5, 34, 10, 3);
     ctx.fill();
-    ctx.fillStyle = '#2a0d16';
-    ctx.strokeStyle = COLOR.coral;
-    ctx.lineWidth = 4;
+    ctx.fillStyle = '#f6f6f2';
+    ctx.strokeStyle = DAY.slateBottom;
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     // The eye.
-    ctx.fillStyle = COLOR.coral;
+    ctx.fillStyle = `rgb(${DAY.orange})`;
     ctx.beginPath();
     ctx.arc(4, 0, 6, 0, Math.PI * 2);
     ctx.fill();
@@ -434,13 +418,17 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
   const breathe = 0.5 + 0.5 * Math.sin(state.clock * 2.4);
   ctx.save();
   ctx.translate(t.x, t.y);
-  ctx.strokeStyle = `rgba(25, 167, 255, ${0.35 + 0.2 * breathe})`;
+  ctx.strokeStyle = `rgba(20, 121, 255, ${0.5 + 0.25 * breathe})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(0, 0, 32 + breathe * 5, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = COLOR.blue;
+  ctx.fillStyle = DAY.ink;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = DAY.blue;
   ctx.strokeStyle = COLOR.white;
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -450,7 +438,7 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   if (state.phase === 'aim' || state.phase === 'intro') {
     ctx.rotate(dir);
-    ctx.fillStyle = COLOR.white;
+    ctx.fillStyle = DAY.ink;
     ctx.beginPath();
     ctx.moveTo(30, 0);
     ctx.lineTo(20, -7);
@@ -462,7 +450,7 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   ctx.font = '700 15px "Barlow Condensed", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(244, 249, 255, 0.85)';
+  ctx.fillStyle = DAY.ink;
   ctx.fillText('YOU', t.x, t.y + 52);
 }
 
@@ -502,16 +490,16 @@ function pathUpTo(path: Vec[], distance: number): Vec[] {
 function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (state.phase !== 'aim') return;
   const path = state.preview.path;
-  const full = state.level.assist === 'full' && !state.pro;
+  const full = state.level.assist === 'full';
   const radius = state.level.cloudRadius;
 
   // The planned route. With full assist the whole bank is drawn; otherwise only the
   // first leg and a short stub of the rebound, and the rest is the player's read.
   if (full || path.length <= 2) {
     // At most three legs: a long zig-zag preview would cover the whole map.
-    dottedPath(ctx, path.slice(0, 4), state.clock, COLOR.white, state.charging ? 0.35 : 0.7);
+    dottedPath(ctx, path.slice(0, 4), state.clock, DAY.ink, state.charging ? 0.45 : 0.85);
   } else {
-    dottedPath(ctx, [path[0], path[1]], state.clock, COLOR.white, state.charging ? 0.35 : 0.7);
+    dottedPath(ctx, [path[0], path[1]], state.clock, DAY.ink, state.charging ? 0.45 : 0.85);
     const next = path[2];
     const dx = next.x - path[1].x;
     const dy = next.y - path[1].y;
@@ -519,8 +507,8 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
     const stub = Math.min(110, len);
     const end = { x: path[1].x + (dx / len) * stub, y: path[1].y + (dy / len) * stub };
     const g = ctx.createLinearGradient(path[1].x, path[1].y, end.x, end.y);
-    g.addColorStop(0, 'rgba(255, 200, 87, 0.95)');
-    g.addColorStop(1, 'rgba(255, 200, 87, 0)');
+    g.addColorStop(0, 'rgba(226, 132, 0, 1)');
+    g.addColorStop(1, 'rgba(226, 132, 0, 0)');
     ctx.save();
     ctx.strokeStyle = g;
     ctx.lineWidth = 4;
@@ -537,10 +525,13 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   for (let i = 1; i < lastMarker; i++) {
     const p = path[i];
     ctx.fillStyle = COLOR.amber;
+    ctx.strokeStyle = DAY.ink;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 200, 87, 0.5)';
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(226, 132, 0, 0.7)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 13 + 3 * Math.sin(state.clock * 6), 0, Math.PI * 2);
@@ -550,13 +541,13 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (!state.charging) return;
 
   // Live power: a solid line runs out along the route and the ring shows the landing right now.
-  const live = state.pro ? [] : pathUpTo(path, state.charge);
+  const live = pathUpTo(path, state.charge);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.shadowColor = COLOR.cyan;
-  ctx.shadowBlur = 16;
-  ctx.strokeStyle = COLOR.cyan;
+  ctx.shadowColor = 'rgba(20, 121, 255, 0.5)';
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = DAY.blue;
   ctx.lineWidth = 5;
   ctx.beginPath();
   live.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
@@ -565,10 +556,9 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   const m = state.marker;
   ctx.save();
-  if (state.pro) ctx.globalAlpha = 0;
-  ctx.fillStyle = 'rgba(244, 249, 255, 0.14)';
-  ctx.strokeStyle = COLOR.white;
-  ctx.lineWidth = 3;
+  ctx.fillStyle = 'rgba(20, 121, 255, 0.14)';
+  ctx.strokeStyle = DAY.blue;
+  ctx.lineWidth = 3.5;
   ctx.setLineDash([10, 9]);
   ctx.lineDashOffset = state.clock * 30;
   ctx.beginPath();
@@ -576,7 +566,7 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.fill();
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = COLOR.white;
+  ctx.fillStyle = DAY.blue;
   ctx.beginPath();
   ctx.arc(m.x, m.y, 8, 0, Math.PI * 2);
   ctx.fill();
@@ -588,12 +578,12 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   const share = Math.max(0, Math.min(1, state.charge / top));
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(155, 182, 220, 0.25)';
+  ctx.strokeStyle = 'rgba(11, 42, 85, 0.22)';
   ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(t.x, t.y, 44, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = share > 0.85 ? COLOR.amber : COLOR.cyan;
+  ctx.strokeStyle = share > 0.85 ? '#e28400' : DAY.blue;
   ctx.beginPath();
   ctx.arc(t.x, t.y, 44, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
   ctx.stroke();
@@ -615,9 +605,12 @@ function drawCanister(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.fill();
   ctx.rotate(spin);
   ctx.fillStyle = COLOR.white;
+  ctx.strokeStyle = DAY.ink;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.roundRect(-11, -7, 22, 14, 5);
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = COLOR.blue;
   ctx.fillRect(-3, -7, 6, 14);
   ctx.restore();
@@ -636,8 +629,8 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   // Ground shadow under the cloud so it sits on the map, not on the glass.
   const shadow = ctx.createRadialGradient(10, 14, radius * 0.3, 10, 14, radius * 1.25);
-  shadow.addColorStop(0, `rgba(2, 8, 20, ${0.45 * clamp01(age / TIMING.bloom)})`);
-  shadow.addColorStop(1, 'rgba(2, 8, 20, 0)');
+  shadow.addColorStop(0, `rgba(70, 52, 24, ${0.5 * clamp01(age / TIMING.bloom)})`);
+  shadow.addColorStop(1, 'rgba(70, 52, 24, 0)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
   ctx.arc(10, 14, radius * 1.25, 0, Math.PI * 2);
@@ -646,9 +639,10 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
   // Solid core at the true blocking radius, so what you see is what counts.
   const grow = easeOutBack(age / TIMING.bloom);
   const core = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, radius * grow);
-  core.addColorStop(0, 'rgba(240, 247, 255, 0.92)');
-  core.addColorStop(0.85, 'rgba(214, 232, 252, 0.78)');
-  core.addColorStop(1, 'rgba(214, 232, 252, 0.0)');
+  core.addColorStop(0, 'rgba(250, 252, 255, 0.96)');
+  core.addColorStop(0.82, 'rgba(226, 238, 252, 0.9)');
+  core.addColorStop(0.97, 'rgba(120, 170, 230, 0.55)');
+  core.addColorStop(1, 'rgba(120, 170, 230, 0)');
   ctx.fillStyle = core;
   ctx.beginPath();
   ctx.arc(0, 0, Math.max(1, radius * grow), 0, Math.PI * 2);
@@ -699,8 +693,8 @@ function drawSweep(ctx: CanvasRenderingContext2D, state: GameState): void {
     if (line.state === 'wall') continue;
     const tip = mix(line.from, line.end, p);
     const blocked = line.state === 'cloud';
-    ctx.strokeStyle = blocked ? COLOR.mint : COLOR.coral;
-    ctx.globalAlpha = (blocked ? 0.5 : 0.85) * fade;
+    ctx.strokeStyle = blocked ? DAY.green : COLOR.coral;
+    ctx.globalAlpha = (blocked ? 0.6 : 0.9) * fade;
     ctx.lineWidth = blocked ? 2 : 3;
     ctx.beginPath();
     ctx.moveTo(line.from.x, line.from.y);
@@ -713,7 +707,7 @@ function drawSweep(ctx: CanvasRenderingContext2D, state: GameState): void {
 
 function drawLineEnd(ctx: CanvasRenderingContext2D, line: SightLine, fade: number): void {
   ctx.globalAlpha = fade;
-  ctx.fillStyle = line.state === 'cloud' ? COLOR.mint : COLOR.coral;
+  ctx.fillStyle = line.state === 'cloud' ? DAY.green : COLOR.coral;
   ctx.beginPath();
   ctx.arc(line.end.x, line.end.y, line.state === 'cloud' ? 4 : 5.5, 0, Math.PI * 2);
   ctx.fill();
@@ -786,6 +780,13 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState): void {
         ctx.arc(0, 0, size * 0.48, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.fillStyle = spotted ? 'rgba(255, 90, 106, 0.55)' : '#ffffff';
+      ctx.strokeStyle = DAY.blue;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
       ctx.restore();
       ctx.save();

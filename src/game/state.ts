@@ -16,7 +16,7 @@ export interface RoundResult {
   styleBonus: number;
   saved: number;
   bounces: number;
-  /** Scored under pro-round rules (no landing ring, points multiplied). */
+  /** Scored as the pro round (points multiplied). */
   pro: boolean;
 }
 
@@ -74,7 +74,7 @@ export interface GameState {
   clock: number;
 
   roundIndex: number;
-  /** The final round of a full run: power bar only, no landing ring, worth more. */
+  /** The final round of a full run: the hardest map, worth more. */
   pro: boolean;
   /** The six maps of the current run, in order; the last is the Map of the Day. */
   run: Level[];

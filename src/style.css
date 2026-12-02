@@ -271,8 +271,8 @@ i {
   left: 50%;
   top: calc(var(--u) * 130);
   transform: translateX(-50%);
-  min-width: calc(var(--u) * 520);
-  padding: calc(var(--u) * 18) calc(var(--u) * 40) calc(var(--u) * 20);
+  min-width: calc(var(--u) * 470);
+  padding: calc(var(--u) * 14) calc(var(--u) * 36) calc(var(--u) * 16);
   text-align: center;
   background: rgba(4, 12, 28, 0.9);
   border-top: calc(var(--u) * 5) solid var(--grade, var(--blue));
@@ -283,7 +283,7 @@ i {
 .toast-grade {
   font-weight: 800;
   font-style: italic;
-  font-size: calc(var(--u) * 62);
+  font-size: calc(var(--u) * 54);
   line-height: 1;
   color: var(--grade, var(--white));
   letter-spacing: 0.02em;
@@ -800,9 +800,9 @@ i {
   min-width: calc(var(--u) * 190);
 }
 
-/* 3D mode: dark bands behind the top bar and the hint strip, so the skyline never runs under the text. */
-body.r3d #hud::before,
-body.r3d #hud::after {
+/* Dark bands behind the top bar and the hint strip, so the sunlit scene never runs under the text. */
+#hud::before,
+#hud::after {
   content: '';
   position: absolute;
   left: 0;
@@ -810,12 +810,12 @@ body.r3d #hud::after {
   z-index: 0;
   pointer-events: none;
 }
-body.r3d #hud::before {
+#hud::before {
   top: 0;
   height: calc(var(--u) * 128);
   background: linear-gradient(rgba(3, 8, 20, 0.96) 0%, rgba(3, 8, 20, 0.9) 70%, rgba(3, 8, 20, 0));
 }
-body.r3d #hud::after {
+#hud::after {
   bottom: 0;
   height: calc(var(--u) * 70);
   background: linear-gradient(rgba(3, 8, 20, 0), rgba(3, 8, 20, 0.9) 40%, rgba(3, 8, 20, 0.96));
@@ -978,7 +978,7 @@ body.r3d #hud::after {
   color: var(--mint);
 }
 
-/* Pro round: the power bar that replaces the landing ring. */
+/* Pro round: the power bar shown beside the usual aim cues. */
 .power {
   position: absolute;
   left: 50%;

@@ -445,12 +445,12 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0xd6f1ff,
       transparent: true,
-      opacity: 0.28,
-      roughness: 0.05,
-      metalness: 0.1,
+      opacity: 0.26,
+      roughness: 0.4,
+      metalness: 0,
       depthWrite: false,
     });
-    const railMat = new THREE.MeshStandardMaterial({ color: C.alu, metalness: 0.85, roughness: 0.28 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xb9c3cf, metalness: 0.55, roughness: 0.5 });
     const H = 34;
     const T = 6;
     const edge = (w: number, d: number, x: number, z: number): void => {
@@ -1074,7 +1074,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const grow = clamp01(easeOutBack(age / TIMING.bloom));
       return [{ center: state.cloud.center, radius: state.cloud.radius * grow }];
     }
-    if (state.phase === 'aim' && state.charging && !state.pro) return [{ center: state.marker, radius: state.level.cloudRadius }];
+    if (state.phase === 'aim' && state.charging) return [{ center: state.marker, radius: state.level.cloudRadius }];
     return [];
   }
 
@@ -1155,7 +1155,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       }
     }
     const path = state.preview.path;
-    const full = state.level.assist === 'full' && !state.pro;
+    const full = state.level.assist === 'full';
     if (!aiming) {
       routeLine.visible = chargeLine.visible = stubLine.visible = false;
       ring.visible = ringFill.visible = false;
@@ -1199,10 +1199,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         live.push(q);
         left -= l;
       }
-      if (state.pro) chargeLine.visible = false;
-      else setLine(chargeLine, live, 4);
+      setLine(chargeLine, live, 4);
       const r = state.level.cloudRadius;
-      ring.visible = ringFill.visible = !state.pro;
+      ring.visible = ringFill.visible = true;
       ring.scale.set(r, r, 1);
       ringFill.scale.set(r, r, 1);
       ring.position.copy(at(state.marker, 2));

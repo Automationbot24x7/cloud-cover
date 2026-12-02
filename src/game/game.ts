@@ -411,12 +411,9 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
             state.chargeDir = 1;
           }
           state.marker = pointAlong(state.preview.path, state.charge).point;
-          // No live preview in the pro round: the player reads the bank and the power bar alone.
-          state.live = state.pro
-            ? null
-            : computeCoverage(state.level.watchers, state.samples, state.walls, [
-                { center: state.marker, radius: state.level.cloudRadius },
-              ]);
+          state.live = computeCoverage(state.level.watchers, state.samples, state.walls, [
+            { center: state.marker, radius: state.level.cloudRadius },
+          ]);
           chargeTone.set((state.charge - THROW.minRange) / (top - THROW.minRange));
         }
         if (state.timeLeft <= 0) {

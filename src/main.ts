@@ -382,8 +382,7 @@ function frame(now: number): void {
     sendLive({
       type: 'aim',
       marker: { ...st.marker },
-      // The pro round hides the landing spot from the board too, so the player cannot read it off the second screen.
-      charging: st.charging && !st.pro,
+      charging: st.charging,
       ratio: st.charging ? st.live?.ratio ?? null : null,
     });
     lastAimPublish = now;

@@ -1,7 +1,7 @@
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
 import { GRADE_LABEL } from './game';
-import { THROW, type Level } from './levels';
+import { THROW, WORLD, type Level } from './levels';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
 import { SQUAD_SIZE, TIMING, type GameState, type Grade, type RoundResult } from './state';
@@ -89,6 +89,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   let idleLimit = 0;
   let wantsReset = false;
   let proNow = false;
+  /** Middle of the current crossing, so the result card can sit on the other side of the screen. */
+  let crossingX = WORLD.w / 2;
 
   for (let i = 0; i < totalRounds; i++) {
     const pip = document.createElement('div');
@@ -187,7 +189,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         el('tally-label').textContent = done < poses.length ? 'SQUAD MOVING' : `${safe}/${poses.length} SAFE`;
         tally.dataset.result = done < poses.length ? '' : safe === poses.length ? 'all' : safe === 0 ? 'none' : 'some';
       }
-      // Pro round: a power bar replaces the landing ring.
+      crossingX = (state.level.crossing.a.x + state.level.crossing.b.x) / 2;
+      // Pro round: a power bar joins the usual aim cues.
       const power = el('power');
       power.hidden = !(state.pro && state.phase === 'aim');
       if (!power.hidden) {
@@ -223,9 +226,9 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       proNow = pro;
       el('banner-kicker').textContent = pro ? 'PRO ROUND: MAP OF THE DAY' : index === total - 1 ? 'FINAL ROUND' : `ROUND ${index + 1} OF ${total}`;
       el('banner-title').textContent = level.title;
-      el('banner-brief').textContent = pro ? 'Same aim line, no landing ring. Watch the power bar. Worth 1.5x.' : level.brief;
+      el('banner-brief').textContent = pro ? `${level.brief} Hardest map of the day, worth 1.5x.` : level.brief;
       hint.innerHTML = pro
-        ? 'PRO ROUND <i></i> NO LANDING RING <i></i> 1.5X POINTS'
+        ? 'PRO ROUND <i></i> HARDEST MAP <i></i> 1.5X POINTS'
         : 'AIM <i></i> HOLD TO POWER UP <i></i> RELEASE TO THROW';
       restartAnimation(banner);
       roundTitle.textContent = level.title;
@@ -255,6 +258,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     },
 
     showResult(result, index) {
+      // Keep the card off the runners: it takes the side of the screen the crossing is not on.
+      toast.style.left = crossingX >= WORLD.w / 2 ? '27%' : '73%';
       toast.style.setProperty('--grade', GRADE_COLOR[result.grade]);
       el('toast-grade').textContent = GRADE_LABEL[result.grade];
       el('toast-percent').textContent = `${Math.round(result.ratio * 100)}%`;
