@@ -1,4 +1,3 @@
-import runnerUrl from '../assets/runner.png';
 import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
 import type { SightLine, Vec } from '../core/types';
@@ -30,7 +29,6 @@ function loadImage(url: string): HTMLImageElement {
   return img;
 }
 const ART = {
-  runner: loadImage(runnerUrl),
   smoke: [loadImage(smokeAUrl), loadImage(smokeBUrl)],
 };
 
@@ -766,40 +764,49 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState): void {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const sprite = ART.runner;
-    if (sprite.complete && sprite.naturalWidth > 0) {
-      // The sprite faces up the screen; turn it to face along the crossing.
-      const size = 34;
-      ctx.translate(x, y);
-      ctx.rotate(Math.atan2(uy, ux) + Math.PI / 2);
-      if (running && !spotted) ctx.rotate(Math.sin(state.clock * 22 + i) * 0.08);
-      if (spotted) {
-        // A red halo under a spotted runner.
-        ctx.fillStyle = 'rgba(255, 90, 106, 0.45)';
-        ctx.beginPath();
-        ctx.arc(0, 0, size * 0.48, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = spotted ? 'rgba(255, 90, 106, 0.55)' : '#ffffff';
-      ctx.strokeStyle = DAY.blue;
-      ctx.lineWidth = 2.5;
+    // The same runner as the 3D view, seen from straight above: navy pack, white shoulder pads, blue helmet with
+    // a paler crown. Drawn in code so it stays sharp at any size. "Up" in local space is the way the runner faces.
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(uy, ux) + Math.PI / 2);
+    if (running && !spotted) ctx.rotate(Math.sin(state.clock * 22 + i) * 0.08);
+    if (spotted) {
+      // A coral mark under a runner who has been tagged out.
+      ctx.fillStyle = 'rgba(255, 90, 106, 0.45)';
       ctx.beginPath();
-      ctx.arc(0, 0, size * 0.42, 0, Math.PI * 2);
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-      ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
-      ctx.restore();
-      ctx.save();
-      ctx.globalAlpha = alpha;
-    } else {
-      ctx.fillStyle = spotted ? COLOR.coral : COLOR.cyan;
-      ctx.strokeStyle = '#06122a';
-      ctx.lineWidth = 2.5;
+    }
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(11, 42, 85, 0.55)';
+    ctx.fillStyle = '#12305c';
+    ctx.beginPath();
+    ctx.roundRect(-6.5, 3, 13, 10, 3);
+    ctx.fill();
+    ctx.fillStyle = spotted ? '#ffc2c7' : '#ffffff';
+    for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+      ctx.arc(side * 9.5, 1, 4.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
+    ctx.fillStyle = spotted ? COLOR.coral : '#2f8ef0';
+    ctx.beginPath();
+    ctx.arc(0, -1, 8.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = spotted ? '#ff9aa3' : '#9fd6ff';
+    ctx.beginPath();
+    ctx.arc(0, -1.5, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    if (!spotted) {
+      ctx.fillStyle = COLOR.cyan;
+      ctx.beginPath();
+      ctx.arc(0, 10, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = alpha;
     if (spotted) {
       ctx.strokeStyle = COLOR.coral;
       ctx.lineWidth = 3;
