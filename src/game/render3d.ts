@@ -292,7 +292,7 @@ interface Figurine {
 }
 
 /**
- * A small ceramic runner built from simple shapes: blue helmet with a white stripe and a dark visor, blue vest, white
+ * A small ceramic runner built from simple shapes: blue helmet with a paler crown and a dark visor, blue vest, white
  * shoulder pads, swinging arms and a navy pack, so it reads as a person from the game's high camera.
  * `overlay` draws it without depth testing so the squad stays visible through the smoke.
  */
@@ -301,7 +301,8 @@ function makeFigurine(overlay: boolean): Figurine {
   const trim = new THREE.MeshStandardMaterial({ color: 0x2f8ef0, roughness: 0.4, metalness: 0.05 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x12305c, roughness: 0.35, metalness: 0.1 });
   const glow = new THREE.MeshStandardMaterial({ color: C.cyan, emissive: C.cyan, emissiveIntensity: 0.9, roughness: 0.4 });
-  const mats = [ceramic, trim, dark, glow];
+  const light = new THREE.MeshStandardMaterial({ color: 0x9fd6ff, roughness: 0.35, metalness: 0.05 });
+  const mats = [ceramic, trim, dark, glow, light];
   if (overlay) {
     for (const m of mats) {
       m.transparent = true;
@@ -338,11 +339,10 @@ function makeFigurine(overlay: boolean): Figurine {
   // A navy pack with a small light, so the back of the runner is unmistakable from above.
   add(new THREE.BoxGeometry(7, 12, 12), dark, -8.2, 25, 0, 11);
   add(new THREE.SphereGeometry(1.9, 8, 8), glow, -12, 28, 0, 12);
-  // Helmet: bright blue, with a white stripe over the top and a dark visor at the front. Strong colours, because
-  // white on the sand floor disappears from the high camera.
+  // Helmet: bright blue with a paler crown that sits flush on top, and a dark visor at the front. Strong colours,
+  // because white on the sand floor disappears from the high camera.
   add(new THREE.SphereGeometry(9.8, 18, 14), trim, 1, 41, 0, 13);
-  const stripe = add(new THREE.TorusGeometry(9.6, 2.5, 8, 20, Math.PI), ceramic, 1, 41, 0, 14);
-  stripe.rotation.set(0, 0, 0);
+  add(new THREE.SphereGeometry(10, 18, 8, 0, Math.PI * 2, 0, Math.PI / 3.6), light, 1, 41, 0, 14);
   const visor = add(new THREE.SphereGeometry(6.4, 14, 10), dark, 6.6, 41, 0, 14);
   visor.scale.set(0.62, 0.5, 1.18);
   return { group, body, mats, legs, arms };
