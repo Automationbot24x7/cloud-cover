@@ -70,12 +70,20 @@ cover with no bounce, one bounce and more. `tests/levels.test.ts` then requires,
 This is what let an agent design twelve maps safely: it could not hand in a map that failed. The same tests
 caught two of our own hand-made maps (task 006).
 
+The same idea later caught a mismatch a person spotted on screen. A play-tester asked how a throw could score
+"PERFECT COVER" while a camera beam still seemed to touch the crossing. The score was right; the 3D beams were drawn
+a little wider than the sight lines the score counts. The beams are now drawn from the very same sample points, and
+`tests/beams.test.ts` checks, on all 18 maps and a grid of throws, that a point on the crossing is lit exactly when
+the score counts it as seen. What the player sees is now tested to equal what the game scores.
+
 ## By the numbers
 
 - 8 Junie tasks, each with a written brief and its own commit; the last one run through JetBrains Air.
-- 138 unit tests; 18 maps, each proven fair by the solver.
+- 156 unit tests; 18 maps, each proven fair by the solver, and the picture proven to match the score on every map.
 - 22 inspection findings fixed, then 3, then 0.
 - 60 full runs back to back in an automated soak test, with GPU memory flat and no errors.
+- A slow-laptop check: smooth with the processor slowed four times; a machine without usable graphics switches
+  itself to the flat view.
 
 ## Who decided what
 
