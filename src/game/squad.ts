@@ -18,6 +18,9 @@ export interface SquadPose {
   hop: number;
   running: boolean;
   stride: number;
+  cheer: number;
+  glance: number;
+  tumble: number;
   ready: number;
   last: boolean;
   /** True once a runner who made it has reached the far pad. */
@@ -64,6 +67,9 @@ export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapse
       alpha: exposure ? Math.max(0.35, 1 - sinceSpotted * 1.2) : 1,
       hop,
       last,
+      cheer: arrival < 0 ? 0 : Math.min(1, arrival * 8) * (1 + 0.15 * Math.sin(elapsed * 9 + i)),
+      glance: !done && !progress ? 0.46 * Math.sin(elapsed * 5 + i * 1.9) : 0,
+      tumble: clamp01(sinceSpotted / 0.38),
       stride: done ? 0 : Math.sin(travel / 11),
       ready: runner && elapsed < runner.start ? clamp01(1 - (runner.start - elapsed) / 0.15) : 0,
       running: progress > 0 && !done,
@@ -71,3 +77,5 @@ export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapse
     };
   });
 }
+
+export const CRESTS = ['#ffcc31', '#70ffda', '#ff81e6', '#c4f943', '#a893ff'];

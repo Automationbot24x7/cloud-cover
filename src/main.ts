@@ -8,15 +8,16 @@ import './operator.css';
 
 import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
 import type { Vec } from './core/types';
-import { isMuted, setMuted, unlock, updateMusic } from './game/audio';
+import { prepareAudio, isMuted, setMuted, unlock, updateMusic } from './game/audio';
 import { createDemo, TITLE_SECONDS } from './game/demo';
 import { createGame } from './game/game';
 import { bindInput } from './game/input';
 import { createHud } from './game/hud';
 import { LEVELS, WORLD } from './game/levels';
-import { dayKey, mapOfTheDay, parFor } from './game/run';
+import { parFor } from './game/run';
 import { createOperatorPanel } from './game/operator';
-import { renderWorld } from './game/render';
+import { drawAim } from './game/aim';
+import { prepareDeck, renderWorld } from './game/render';
 import { createRenderer3D, type Renderer3D } from './game/render3d';
 import {
   initialLiveView,
@@ -57,7 +58,7 @@ if (params.get('r') !== '2d' && (params.get('r') === '3d' || !readSafe())) {
     canvas3d.id = 'world3d';
     canvas.insertAdjacentElement('beforebegin', canvas3d);
     r3d = createRenderer3D(canvas3d, params.get('r') === '3d');
-    canvas.style.display = 'none';
+
     document.body.classList.add('r3d');
     canvas3d.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
@@ -77,7 +78,7 @@ function useSafeMode(reason: string): void {
   input.cancel();
   r3d.dispose();
   r3d = null;
-  canvas.style.display = '';
+  prepareDeck(ctx);
   document.body.classList.remove('r3d');
   writeSafe(true);
   resize();
@@ -145,9 +146,6 @@ const fixedMaps = (new URLSearchParams(location.search).get('maps') ?? '')
   .split(',')
   .map((id) => LEVELS.find((l) => l.id === id.trim()))
   .filter((l): l is (typeof LEVELS)[number] => !!l);
-const dailyTitle = (): string => (fixedMaps.length ? '' : mapOfTheDay(LEVELS, dayKey()).title);
-const dailyPar = (): number | undefined => (fixedMaps.length ? undefined : parFor(game.state.run));
-
 let lastAimPublish = Number.NEGATIVE_INFINITY;
 let cloudPublished = false;
 let liveSnapshot = initialLiveView();
@@ -215,6 +213,7 @@ const hud = createHud(
       setMuted(isMuted());
       if (demoOn) stopDemo();
       hud.hideAttract();
+      runStarted = performance.now();
       game.start();
     },
     reset: () => {
@@ -237,13 +236,14 @@ if (import.meta.env.DEV) {
 
 let last = performance.now();
 let lastInput = last;
+let runStarted = last;
 
 /** Return the game and HUD to the attract screen. */
 function resetToAttract(): void {
   input.cancel();
   game.reset();
   sendLiveIdle();
-  hud.showAttract(dailyTitle(), dailyPar());
+  hud.showAttract();
 }
 
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
@@ -279,7 +279,25 @@ window.addEventListener('keydown', (event) => {
 });
 
 // ---------- Title-screen demo ----------
+// The title holds a slow tracking shot from the same verified throw.
+const hero = createDemo();
+hero.start();
+for (let i = 0; i < 300 && hero.state.phase !== 'reveal'; i++) hero.step(1 / 60);
+hero.step(1.78);
 const demo = createDemo();
+const motion = document.getElementById('motion')!;
+let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function setMotion(on: boolean) {
+  reduced = on;
+  document.body.classList.toggle('reduced', on);
+  motion.setAttribute('aria-pressed', String(on));
+  motion.textContent = on ? 'Less motion on' : 'Less motion';
+}
+setMotion(reduced);
+motion.addEventListener('click', event => {
+  event.stopPropagation();
+  setMotion(!reduced);
+});
 const demoTag = document.querySelector('.attract-demo-tag') as HTMLElement;
 const attractEl = document.getElementById('attract') as HTMLElement;
 let attractClock = 0;
@@ -314,6 +332,10 @@ function updateAttract(dt: number): void {
     attractClock = 0;
     return;
   }
+  if (reduced) {
+    if (demoOn) stopDemo();
+    return;
+  }
   attractClock += dt;
   if (!demoOn && attractClock >= TITLE_SECONDS) startDemo();
   if (demoOn) stepDemo(dt);
@@ -325,7 +347,8 @@ function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
 
-  if (now - lastInput > 45_000 && ['intro', 'aim', 'flight', 'reveal', 'result'].includes(game.state.phase)) {
+  if ((game.state.phase !== 'attract' && now-runStarted >= 175_000) ||
+      (now - lastInput > 45_000 && ['intro', 'aim', 'flight', 'reveal', 'result'].includes(game.state.phase))) {
     resetToAttract();
   }
   // Dev-only test hook: automated screenshots freeze time and step the game themselves.
@@ -338,7 +361,7 @@ function frame(now: number): void {
   if (!frozen && hud.tick(dt)) {
     game.reset();
     sendLiveIdle();
-    hud.showAttract(dailyTitle(), dailyPar());
+    hud.showAttract();
   }
   hud.frame(game.state);
   const st = game.state;
@@ -362,17 +385,32 @@ function frame(now: number): void {
   }
   updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, st.charge / Math.max(1, st.preview.length)) : 0);
 
+  const title = !demoOn && st.phase === 'attract';
+  if (title) {
+    hero.state.clock = reduced ? 0 : st.clock;
+    hero.state.phaseTime = 1.78 + (reduced ? 0 : 0.14 * Math.sin(attractClock * 1.35 - 1.2));
+  }
+  const view = title ? hero.state : demoOn ? demo.state : st;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (r3d) {
-    r3d.render(demoOn ? demo.state : game.state);
+    const renderer = r3d;
+    renderer.render(view, reduced, title);
+    ctx.clearRect(0, 0, WORLD.w + 1, WORLD.h + 1);
+    const unit = canvas.clientWidth / WORLD.w;
+    drawAim(ctx, view, point => {
+      const p = renderer.project(point);
+      return { x: p.x / unit, y: p.y / unit };
+    });
   } else {
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    renderWorld(ctx, demoOn ? demo.state : game.state);
+    renderWorld(ctx, view, reduced, title);
   }
   requestAnimationFrame(frame);
 }
 
+prepareAudio();
 resize();
-hud.showAttract(dailyTitle(), dailyPar());
+if (!r3d) prepareDeck(ctx);
+hud.showAttract();
 onLiveSnapshotRequest(() => publishLiveSnapshot(liveSnapshot));
 sendLiveIdle();
 registerServiceWorker();

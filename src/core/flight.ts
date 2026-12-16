@@ -50,7 +50,7 @@ export function makeFlight(shot: ThrowResult): Flight {
     const length = distance(from, to);
     const travel = MIN_TRAVEL + extra * (shot.length ? length / shot.length : 1 / count);
     const end = time + travel;
-    const peak = Math.min(42, travel * travel * 510, length * 0.12) * 0.88 ** i;
+    const peak = Math.min(105, travel * travel * 1640, length * 0.24) * 0.88 ** i;
     legs.push({ from, to, direction, length, start: time, end, peak, distanceBefore: walked });
     time = end;
     walked += length;

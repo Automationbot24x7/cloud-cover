@@ -13,7 +13,7 @@
     <div id="stage">
       <canvas id="world" aria-label="Game field"></canvas>
 
-      <div id="hud">
+      <div id="hud" hidden>
         <header class="topbar">
           <div class="brand">
             <svg class="brand-mark" viewBox="0 0 64 40" aria-hidden="true">
@@ -25,26 +25,16 @@
             <span>CLOUD COVER</span>
           </div>
           <div class="round">
-            <div class="pips" id="pips"></div>
+            <span id="round-no"></span><div class="pips" id="pips"></div>
             <div class="round-title" id="round-title"></div>
           </div>
           <div class="score">
-            <span class="score-label">SCORE</span>
+            <strong id="seconds"></strong><span class="score-label">SCORE</span>
             <span class="score-value" id="score">0</span>
           </div>
         </header>
         <div class="timer"><div class="timer-fill" id="timer-fill"></div></div>
-        <div class="power" id="power" hidden>
-          <span class="power-label">POWER</span>
-          <div class="power-track">
-            <div class="power-fill" id="power-fill"></div>
-            <span class="power-tick" style="left: 25%"></span>
-            <span class="power-tick" style="left: 50%"></span>
-            <span class="power-tick" style="left: 75%"></span>
-          </div>
-          <span class="power-label">PRO 1.5X</span>
-        </div>
-        <div class="hint" id="hint">AIM <i></i> HOLD TO POWER UP <i></i> RELEASE TO THROW</div>
+        <div class="hint" id="hint">AIM <i></i> HOLD TO CHARGE <i></i> RELEASE TO THROW</div>
 
         <div class="banner" id="banner" hidden>
           <div class="banner-kicker" id="banner-kicker">ROUND 1</div>
@@ -60,63 +50,67 @@
           <div class="tally-label" id="tally-label">SQUAD MOVING</div>
         </div>
         <div class="toast" id="toast" hidden>
-          <div class="toast-grade" id="toast-grade">COVERED</div>
-          <div class="toast-row">
-            <span class="toast-percent" id="toast-percent">84%</span>
-            <span class="toast-sub">of sight lines blocked</span>
+
+          <div>
+            <div class="toast-grade" id="toast-out"></div>
+            <div id="toast-grade"></div>
+            <div id="toast-percent"></div>
           </div>
-          <div class="toast-row toast-points">
-            <span id="toast-points">+720</span>
-            <span class="toast-chips" id="toast-chips"></span>
-          </div>
+          <span class="toast-chips" id="toast-chips"></span>
+          <strong id="toast-points"></strong>
         </div>
       </div>
 
       <section class="overlay" id="attract">
         <div class="attract-main">
-          <div class="kicker">6 MAPS <i></i> 1 THROW EACH <i></i> 90 SECONDS</div>
+          <svg viewBox="0 0 176 90" class="emblem" aria-hidden="true">
+            <path d="M41 66a21 21 0 0 1 0-42A34 34 0 0 1 104 30a18 18 0 0 1 9 36H41" fill="none" stroke="currentColor" stroke-width="7"/>
+            <path d="M1 44L68 56 94 36 119 48 166 8" fill="none" stroke="#51eafa" stroke-width="7" stroke-linejoin="round"/>
+            <circle cx="166" cy="8" r="8" fill="#ffce42"/>
+            <g fill="#51eafa"><circle cx="46" cy="82" r="5"/><circle cx="63" cy="82" r="5"/><circle cx="80" cy="82" r="5"/><circle cx="97" cy="82" r="5"/><circle cx="114" cy="82" r="5"/></g>
+          </svg>
           <h1 class="title"><span>CLOUD</span><span>COVER</span></h1>
-          <p class="tagline">Bank the smoke. Hide the crossing. Save the squad.</p>
-          <ol class="steps">
-            <li><b>AIM</b><span>Point, hold to power up, release to throw.</span></li>
-            <li><b>BANK</b><span>Walls bounce it, like a pool ball.</span></li>
-            <li><b>COVER</b><span>Block every watcher's view of the crossing.</span></li>
-          </ol>
-          <button class="cta" id="play" type="button">CLICK TO PLAY</button>
+          <p class="tagline">ONE THROW. <b>FIVE LIVES.</b></p>
+          <p class="promise">Throw a cloud to hide the squad.</p>
+          <button class="cta" id="play" type="button">PLAY NOW</button>
+          <div class="control">Hold to charge. Release to throw.</div>
+          <div id="best"></div>
         </div>
         <div class="attract-demo" aria-hidden="true">
           <div class="attract-demo-tag">DEMO</div>
-          <div class="attract-demo-cta">CLICK TO PLAY</div>
+          <div class="attract-demo-cta">PLAY NOW</div>
         </div>
-        <aside class="attract-board">
-          <h2>TODAY'S BEST</h2>
-          <p class="attract-daily" id="attract-daily"></p>
-          <ol class="board-list" id="attract-board"></ol>
-        </aside>
+        <button id="motion" type="button">Less motion</button>
       </section>
 
       <section class="overlay" id="summary" hidden>
         <div class="summary-card">
-          <div class="kicker" id="summary-kicker">RUN COMPLETE</div>
-          <div class="summary-rank" id="summary-rank">SMOKE PRO</div>
-          <div class="summary-stats">
-            <div class="stat">
-              <span class="stat-value" id="summary-score">0</span>
-              <span class="stat-label">POINTS</span>
+          <div class="recap">
+            <div class="kicker" id="summary-kicker">RUN COMPLETE</div>
+            <div class="summary-rank" id="summary-rank">SMOKE PRO</div>
+            <div class="summary-stats">
+              <div class="stat">
+                <span class="stat-value" id="summary-score">0</span>
+                <span class="stat-label">POINTS</span>
+              </div>
+              <div class="stat">
+                <span class="stat-value" id="summary-saved">0/30</span>
+                <span class="stat-label">SAFE</span>
+              </div>
             </div>
-            <div class="stat">
-              <span class="stat-value" id="summary-saved">0/30</span>
-              <span class="stat-label">SQUAD SAVED</span>
-            </div>
-          </div>
-          <div class="summary-par" id="summary-par"></div>
-          <div class="summary-rounds" id="summary-rounds"></div>
+            <div id="placing"></div>
+            <div id="target"></div>
+            <div class="summary-par" id="summary-par"></div>
+            <div class="summary-rounds" id="summary-rounds"></div>
 
+            <div id="best-shot"></div>
+          </div>
           <div class="entry" id="entry">
             <div class="entry-label">ENTER YOUR TAG</div>
             <div class="entry-slots" id="entry-slots"></div>
             <div class="entry-keys" id="entry-keys"></div>
             <button class="cta" id="save" type="button" disabled>SAVE SCORE</button>
+            <button id="skip" type="button">SKIP</button>
             <div class="idle"><div class="idle-fill" id="entry-idle-fill"></div></div>
           </div>
 

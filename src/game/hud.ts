@@ -1,7 +1,7 @@
+import { GRADE_LABEL } from '../core/resolution';
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
-import { GRADE_LABEL } from '../core/resolution';
-import { THROW, WORLD, type Level } from './levels';
+import { WORLD, type Level } from './levels';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
 import { showBanks, showTally } from './tally';
@@ -17,9 +17,17 @@ const GRADE_COLOR: Record<Grade, string> = {
 
 const TAG_LENGTH = 3;
 /** Seconds the name-entry screen waits before giving the booth back to the next fan. */
-const ENTRY_IDLE = 45;
+const ENTRY_IDLE = 20;
 /** Seconds the saved-score screen stays up. */
-const SAVED_IDLE = 12;
+const SAVED_IDLE = 10;
+
+export function placing(total: number, scores: number[], par?: number) {
+  const ahead = scores.filter(n => n >= total);
+  const rank = ahead.length + 1;
+  const target = ahead.length ? ahead[ahead.length-1] + 1 : Math.max(total+1,par ?? 0);
+  const next = scores.filter(n => n >= target).length + 1;
+  return { rank, next, gap: target-total, target };
+}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -44,7 +52,7 @@ export interface Hud {
   /** Flash "TIME'S UP" when the round timer runs out. */
   showTimeUp(): void;
   /** Show the title screen. `dailyTitle` names today's final map. */
-  showAttract(dailyTitle?: string, par?: number): void;
+  showAttract(): void;
   hideAttract(): void;
   showRound(index: number, level: Level, total: number): void;
   showAim(): void;
@@ -93,9 +101,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   let idle = 0;
   let idleLimit = 0;
   let wantsReset = false;
-  let proNow = false;
-  /** Middle of the current crossing, so the result card can sit on the other side of the screen. */
-  let crossingX = WORLD.w / 2;
+  let summaryAge = 0;
 
   for (let i = 0; i < totalRounds; i++) {
     const pip = document.createElement('div');
@@ -143,8 +149,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     sfx.start();
     entry.hidden = true;
     saved.hidden = false;
-    el('saved-rank').textContent = rank > 0 ? `#${rank} TODAY` : 'SAVED';
-    renderBoardRows(el('summary-board'), loadToday(), 5, at);
+    el('saved-rank').textContent = rank > 0 ? `${tag}   ·   #${rank} TODAY` : 'SCORE NOT SAVED';
+    if (rank > 0) el('placing').textContent = `#${rank} TODAY`;
+    else el('placing').textContent = 'UNRANKED';
+    renderBoardRows(el('summary-board'), loadToday(), 5, at, true);
     idle = 0;
     idleLimit = SAVED_IDLE;
   }
@@ -165,6 +173,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   keys.append(back);
 
   saveButton.addEventListener('click', commit);
+  el('skip').addEventListener('click', () => { wantsReset = true; });
   el('again').addEventListener('click', () => {
     sfx.ui();
     wantsReset = true;
@@ -173,6 +182,9 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
 
   return {
     frame(state) {
+      el('hud').hidden = state.phase === 'attract' || state.phase === 'summary';
+      if (el('hud').dataset.phase !== state.phase) el('hud').dataset.phase = state.phase;
+      if (state.phase !== 'flight') timeUp.hidden = true;
       score.textContent = Math.round(state.shownScore).toLocaleString('en-US');
       if (state.charging || state.phase !== 'aim') el('hold-hint').hidden = true;
       const flying = state.phase === 'flight';
@@ -186,23 +198,18 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         tally.style.left = finish.y < 700 ? '50%' : finish.x >= WORLD.w / 2 ? '24%' : '76%';
         showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
-      crossingX = (state.level.crossing.a.x + state.level.crossing.b.x) / 2;
-      // Pro round: a power bar joins the usual aim cues.
-      const power = el('power');
-      power.hidden = !(state.pro && state.phase === 'aim');
-      if (!power.hidden) {
-        const top = Math.max(THROW.minRange + 1, state.preview.length);
-        const level = state.charging ? (state.charge - THROW.minRange) / (top - THROW.minRange) : 0;
-        el('power-fill').style.transform = `scaleX(${Math.max(0, Math.min(1, level))})`;
-      }
+      const seconds = el('seconds');
+      seconds.hidden = state.phase !== 'aim';
+      seconds.textContent = Math.ceil(state.timeLeft) + 's';
+      seconds.classList.toggle('urgent', state.timeLeft <= 3);
       const share = state.phase === 'aim' ? Math.max(0, state.timeLeft / state.level.seconds) : state.phase === 'intro' ? 1 : 0;
       timerFill.style.transform = `scaleX(${share})`;
       timerFill.classList.toggle('low', state.phase === 'aim' && state.timeLeft <= 3);
     },
 
-    showAttract(dailyTitle, par) {
-      const parText = par ? ` · Par ${par.toLocaleString('en-US')}` : '';
-      el('attract-daily').textContent = dailyTitle ? `Today's six maps end on: ${dailyTitle}${parText}` : '';
+    showAttract() {
+      const leader = loadToday()[0];
+      el('best').textContent = `${totalRounds} ARENAS   /   ${leader ? "TODAY'S BEST   " + leader.name + '   ' + leader.score.toLocaleString('en-US') : "SET TODAY'S FIRST SCORE"}`;
       summary.hidden = true;
       banner.hidden = true;
       toast.hidden = true;
@@ -210,7 +217,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       hint.style.opacity = '0';
       roundTitle.textContent = '';
       pips.querySelectorAll('.pip').forEach((p) => (p.className = 'pip'));
-      renderBoardRows(el('attract-board'), loadToday(), 5);
+
     },
 
     hideAttract() {
@@ -220,14 +227,12 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     showRound(index, level, total) {
       toast.hidden = true;
       const pro = isProRound(index, total);
-      proNow = pro;
-      el('banner-kicker').textContent = pro ? 'PRO ROUND: MAP OF THE DAY' : index === total - 1 ? 'FINAL ROUND' : `ROUND ${index + 1} OF ${total}`;
+      el('hud').classList.toggle('pro', pro);
+      el('round-no').textContent = pro ? 'PRO   1.5X' : `ROUND ${index+1}/${total}`;
+      el('banner-kicker').textContent = pro ? 'FINAL ROUND   /   1.5X POINTS' : index === total - 1 ? 'FINAL ROUND' : `ROUND ${index + 1} OF ${total}`;
       el('banner-title').textContent = level.title;
-      el('banner-brief').textContent = pro ? `${level.brief} Hardest map of the day, worth 1.5x.` : level.brief;
-      hint.innerHTML = pro
-        ? 'PRO ROUND <i></i> HARDEST MAP <i></i> 1.5X POINTS'
-        : 'AIM <i></i> HOLD TO POWER UP <i></i> RELEASE TO THROW';
-      restartAnimation(banner);
+      el('banner-brief').textContent = level.brief;
+      banner.hidden = false;
       roundTitle.textContent = level.title;
       pips.querySelectorAll('.pip').forEach((p, i) => p.classList.toggle('now', i === index));
       hint.style.opacity = '0';
@@ -235,8 +240,9 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
 
     showHold(x, y) {
       const hold = el<HTMLDivElement>('hold-hint');
-      hold.style.left = `${x}px`;
-      hold.style.top = `${y}px`;
+      const unit = el('stage').getBoundingClientRect().width / WORLD.w;
+      hold.style.left = `${Math.max(60*unit,Math.min(x,1540*unit))}px`;
+      hold.style.top = `${Math.max(144*unit,Math.min(y,718*unit))}px`;
       restartAnimation(hold);
     },
 
@@ -246,8 +252,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
 
     showAim() {
       banner.hidden = true;
-      // In the pro round the power bar takes the hint strip's place.
-      hint.style.opacity = proNow ? '0' : '1';
+      hint.style.opacity = '1';
     },
 
     showThrow() {
@@ -255,16 +260,15 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     },
 
     showResult(result, index) {
-      // Keep the card off the runners: it takes the side of the screen the crossing is not on.
-      toast.style.left = crossingX >= WORLD.w / 2 ? '27%' : '73%';
       toast.style.setProperty('--grade', GRADE_COLOR[result.grade]);
-      el('toast-grade').textContent = GRADE_LABEL[result.grade];
-      el('toast-percent').textContent = `${Math.round(result.ratio * 100)}%`;
+      el('toast-grade').textContent = result.grade === 0 ? '' : GRADE_LABEL[result.grade];
+      el('toast-out').textContent = result.saved === SQUAD_SIZE ? '' : `${SQUAD_SIZE-result.saved} EXPOSED`;
+      el('toast-percent').textContent = `${Math.round(result.ratio * 100)}% HIDDEN`;
       el('toast-points').textContent = `+${result.points.toLocaleString('en-US')}`;
       const chips = el('toast-chips');
       chips.replaceChildren();
-      const safe = document.createElement('span');
-      safe.className = 'chip';
+      const safe = document.createElement('strong');
+      safe.id = 'toast-safe';
       safe.textContent = `${result.saved}/${SQUAD_SIZE} SAFE`;
       chips.append(safe);
       if (result.pro) {
@@ -273,10 +277,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         chip.textContent = 'PRO 1.5X';
         chips.append(chip);
       }
-      if (result.styleBonus > 0) {
+      if (result.bounces > 0) {
         const chip = document.createElement('span');
         chip.className = 'chip';
-        chip.textContent = result.bounces > 1 ? `${result.bounces}X BANK` : 'BANK SHOT';
+        chip.textContent = result.bounces > 1 ? `${result.bounces} BANKS` : 'BANK SHOT';
         chips.append(chip);
       }
       if (result.timeBonus >= 120) {
@@ -292,7 +296,14 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
 
     showSummary(results, total, par) {
       const parLine = el('summary-par');
-      parLine.textContent = !par ? '' : total >= par ? `BEAT TODAY'S PAR (${par.toLocaleString('en-US')}) BY ${(total - par).toLocaleString('en-US')}` : `TODAY'S PAR ${par.toLocaleString('en-US')}: ${(par - total).toLocaleString('en-US')} TO GO`;
+      const fmt = (n:number) => n.toLocaleString('en-US');
+      const {rank,next,gap,target} = placing(total,loadToday().map(e=>e.score),par);
+      el('placing').textContent = `#${rank} TODAY`;
+      el('target').textContent = rank > 1 ? `${fmt(gap)} MORE POINT${gap === 1 ? '' : 'S'} FOR #${next}` : `NEXT TARGET   ${fmt(target)}`;
+      parLine.textContent = par ? total === par ? 'ON PAR' : `${fmt(Math.abs(total-par))} ${total>par?'ABOVE':'BELOW'} PAR` : '';
+      const shot = results.reduce((a,b) => a.points >= b.points ? a : b);
+      el('best-shot').textContent = `BEST THROW   /   ${fmt(shot.points)} PTS   ·   ${shot.bounces} BANK${shot.bounces===1?'':'S'}   ·   ${Math.round(shot.ratio*100)}% HIDDEN`;
+      summaryAge = 0;
       parLine.dataset.beat = par && total >= par ? 'yes' : 'no';
       toast.hidden = true;
       banner.hidden = true;
@@ -324,10 +335,11 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       if (summary.hidden) return false;
       idle += dt;
       // Both name entry and the saved screen show how long until the booth resets for the next fan.
-      const left = `scaleX(${Math.max(0, 1 - idle / idleLimit)})`;
+      const left = `scaleX(${Math.max(0, Math.min(1-idle/idleLimit, (45-summaryAge)/idleLimit))})`;
       idleFill.style.transform = left;
       entryIdleFill.style.transform = left;
-      if (idle >= idleLimit || wantsReset) {
+      summaryAge += dt;
+      if (idle >= idleLimit || summaryAge >= 45 || wantsReset) {
         wantsReset = false;
         return true;
       }

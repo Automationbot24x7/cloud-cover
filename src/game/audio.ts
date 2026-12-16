@@ -19,12 +19,30 @@ export function setQuiet(value: boolean): void {
   quiet = value;
 }
 
+// Opening the output device for the first time can block the click handler.
+// Prepare only the suspended context at boot. The graph and playback still
+// wait for the actual player gesture.
+let prepared: AudioContext | null = null;
+export function prepareAudio(): void {
+  try {
+    if (!ctx && !prepared && window.AudioContext) {
+      prepared = new AudioContext();
+      if (prepared.state === 'running') void prepared.suspend();
+    }
+  } catch {
+    // Some browsers allow construction only inside the gesture.
+  }
+}
+
 /** Create or resume the audio context. Call from a user gesture. */
 export function unlock(): void {
   if (!ctx) {
     const Ctor = window.AudioContext;
     if (!Ctor) return;
-    ctx = new Ctor();
+    try {
+      ctx = prepared ?? new Ctor();
+      prepared = null;
+    } catch { return; }
     // A gentle limiter keeps stacked effects and music from clipping on booth speakers.
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;

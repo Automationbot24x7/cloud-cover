@@ -121,3 +121,12 @@ export const TIMING = {
   reveal: REVEAL_SECONDS,
   result: 1.45,
 } as const;
+
+export const smooth = (t: number) => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * (3 - 2 * k);
+};
+
+export function arrival(s: GameState, delay: number, span: number) {
+  return s.phase === 'intro' ? smooth((s.phaseTime - delay) / span) : 1;
+}

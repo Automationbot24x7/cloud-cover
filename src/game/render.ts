@@ -1,12 +1,15 @@
 import { EDGE_SECONDS, flightPose, flightTrail, type Flight } from '../core/flight';
-import { readoutPosition } from './readout';
+import { drawAim } from './aim';
+import { billow, contacts } from './bloom';
+import { deckPrint, blockPrint } from './deck';
+import seaUrl from '../assets/cloud-sea.jpg';
 import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
 import type { SightLine, Vec } from '../core/types';
 import { ARENA, WORLD } from './levels';
-import { gradeFor } from '../core/resolution';
-import { squadPoses } from './squad';
-import { TIMING, type GameState, LIVE_READOUT_ROUNDS } from './state';
+import { padPosition } from '../core/resolution';
+import { CRESTS, squadPoses } from './squad';
+import { TIMING, arrival, smooth, type GameState } from './state';
 
 export const COLOR = {
   bgTop: '#06122a',
@@ -32,7 +35,16 @@ function loadImage(url: string): HTMLImageElement {
   img.src = url;
   return img;
 }
+let deck: HTMLCanvasElement, cap: CanvasPattern | null;
+/** Create heavy paint sources once, before the first flat frame. */
+export function prepareDeck(ctx: CanvasRenderingContext2D) {
+  deck ??= deckPrint();
+  cap ??= ctx.createPattern(blockPrint(),'repeat');
+  cap?.setTransform(new DOMMatrix().scale(0.375));
+}
+
 const ART = {
+  sea: loadImage(seaUrl),
   smoke: [loadImage(smokeAUrl), loadImage(smokeBUrl)],
 };
 
@@ -40,15 +52,12 @@ const ART = {
 const DAY = {
   skyTop: '#a9cdee',
   skyBottom: '#e4f0fb',
-  sand: '#e3d7bf',
-  sandEdge: '#d3c5a8',
-  tile: 'rgba(70, 64, 52, 0.2)',
   rail: '#f2f5f8',
   railGlass: 'rgba(90, 170, 240, 0.55)',
-  slateTop: '#6d798d',
-  slateBottom: '#4d586c',
+  slateTop: '#27466b',
+  slateBottom: '#0d203f',
   slateEdge: '#dfe6ee',
-  shadow: 'rgba(70, 52, 24, 0.3)',
+  shadow: 'rgba(28, 47, 85, 0.3)',
   ink: '#0b2a55',
   blue: '#1479ff',
   orange: '255, 122, 46',
@@ -57,11 +66,6 @@ const DAY = {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
-const easeOutBack = (t: number): number => {
-  const c = 1.9;
-  const x = clamp01(t) - 1;
-  return 1 + (c + 1) * x * x * x + c * x * x;
-};
 const mix = (a: Vec, b: Vec, t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
 function poly(ctx: CanvasRenderingContext2D, pts: Vec[], dx = 0, dy = 0): void {
@@ -70,53 +74,26 @@ function poly(ctx: CanvasRenderingContext2D, pts: Vec[], dx = 0, dy = 0): void {
   ctx.closePath();
 }
 
-function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number): void {
+function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number, pro: boolean): void {
   const g = ctx.createLinearGradient(0, 0, 0, WORLD.h);
   g.addColorStop(0, DAY.skyTop);
   g.addColorStop(1, DAY.skyBottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, WORLD.w, WORLD.h);
 
-  // Slow clouds below the deck: cheap life around the play field.
-  for (let i = 0; i < 5; i++) {
-    const y = 90 + i * 190 + Math.sin(clock * 0.1 + i * 2.1) * 24;
-    const x = ((clock * (7 + i * 3) + i * 520) % (WORLD.w + 900)) - 450;
-    const puff = ctx.createRadialGradient(x, y, 20, x, y, 330);
-    puff.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
-    puff.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = puff;
-    ctx.fillRect(x - 330, y - 330, 660, 660);
-  }
-
-  // The deck's drop shadow on the clouds.
-  ctx.fillStyle = 'rgba(40, 70, 110, 0.18)';
+  if (ART.sea.naturalWidth) ctx.drawImage(ART.sea,-100+Math.sin(clock*0.09)*76,-40,1800,1000);
   ctx.beginPath();
-  ctx.roundRect(ARENA.x + 14, ARENA.y + 20, ARENA.w, ARENA.h, 10);
+  ctx.roundRect(32,92,1536,778,22);
+  ctx.fillStyle = DAY.slateBottom;
   ctx.fill();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h, 6);
-  ctx.clip();
-  // Sand tiles, a touch brighter in the middle like a sunlit floor.
-  const sand = ctx.createRadialGradient(WORLD.w / 2, WORLD.h / 2, 120, WORLD.w / 2, WORLD.h / 2, 1000);
-  sand.addColorStop(0, DAY.sand);
-  sand.addColorStop(1, DAY.sandEdge);
-  ctx.fillStyle = sand;
-  ctx.fillRect(ARENA.x, ARENA.y, ARENA.w, ARENA.h);
-  ctx.strokeStyle = DAY.tile;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  for (let x = ARENA.x; x <= ARENA.x + ARENA.w; x += 100) {
-    ctx.moveTo(x, ARENA.y);
-    ctx.lineTo(x, ARENA.y + ARENA.h);
-  }
-  for (let y = ARENA.y + 40; y <= ARENA.y + ARENA.h; y += 100) {
-    ctx.moveTo(ARENA.x, y);
-    ctx.lineTo(ARENA.x + ARENA.w, y);
-  }
+  ctx.strokeStyle = pro ? '#ffbe28' : '#dffaff';
+  ctx.lineWidth = 9;
   ctx.stroke();
-  ctx.restore();
+  if (deck) ctx.drawImage(deck,ARENA.x,ARENA.y,ARENA.w,ARENA.h);
+  else {
+    ctx.fillStyle = '#cedfec';
+    ctx.fillRect(ARENA.x,ARENA.y,ARENA.w,ARENA.h);
+  }
 
   // The glass edge you bank off: a pale rail with a blue glass line inside it.
   ctx.strokeStyle = DAY.rail;
@@ -132,46 +109,33 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number): void {
 }
 
 function drawBlocks(ctx: CanvasRenderingContext2D, state: GameState): void {
-  for (const block of state.level.blocks) {
-    poly(ctx, block, 12, 16);
+
+  state.level.blocks.forEach((block,i) => {
+    const k = arrival(state,i*0.075,0.49);
+    ctx.save();
+    ctx.globalAlpha = 0.3 + k*0.7;
+    poly(ctx,block,k*14,k*20);
     ctx.fillStyle = DAY.shadow;
     ctx.fill();
-  }
-  for (const block of state.level.blocks) {
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const p of block) {
-      minY = Math.min(minY, p.y);
-      maxY = Math.max(maxY, p.y);
-    }
-    const g = ctx.createLinearGradient(0, minY, 0, maxY);
-    g.addColorStop(0, DAY.slateTop);
-    g.addColorStop(1, DAY.slateBottom);
-    poly(ctx, block);
-    ctx.fillStyle = g;
-    ctx.fill();
-
-    // Roof hatching, clipped to the block.
-    ctx.save();
+    poly(ctx,block);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let k = -900; k < 1700; k += 26) {
-      ctx.moveTo(k, minY - 10);
-      ctx.lineTo(k + (maxY - minY) + 20, maxY + 10);
-    }
+    ctx.fillStyle = DAY.slateBottom;
+    ctx.fill();
+    ctx.translate(0,(1-k)*20);
+    poly(ctx,block);
+    ctx.fillStyle = cap ?? DAY.slateTop;
+    ctx.fill();
+    ctx.strokeStyle = '#0b1c35';
+    ctx.lineWidth = 21;
+    ctx.stroke();
+    ctx.strokeStyle = state.pro ? '#ffbf35' : '#aed6ed';
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    ctx.strokeStyle = '#173964';
+    ctx.lineWidth = 5;
     ctx.stroke();
     ctx.restore();
-
-    poly(ctx, block);
-    ctx.strokeStyle = DAY.slateEdge;
-    ctx.globalAlpha = 0.95;
-    ctx.lineWidth = 2.5;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  });
 }
 
 function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -187,11 +151,11 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.translate(a.x, a.y);
   ctx.rotate(Math.atan2(uy, ux));
 
-  ctx.fillStyle = 'rgba(47, 140, 230, 0.3)';
+  ctx.fillStyle = '#0f69c8';
   ctx.fillRect(0, -half, len, half * 2);
-  ctx.strokeStyle = 'rgba(20, 100, 200, 0.7)';
+  ctx.strokeStyle = '#5cfbff';
   ctx.lineWidth = 2;
-  ctx.setLineDash([10, 10]);
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(0, -half);
   ctx.lineTo(len, -half);
@@ -209,7 +173,7 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.lineJoin = 'round';
   for (let x = offset; x < len - 6; x += gap) {
     const fade = Math.min(1, x / 30, (len - x) / 30);
-    ctx.globalAlpha = 0.25 + 0.5 * fade;
+    ctx.globalAlpha = (0.4 + 0.6 * fade)*arrival(state,0.52,0.39);
     ctx.beginPath();
     ctx.moveTo(x - 7, -11);
     ctx.lineTo(x + 5, 0);
@@ -220,7 +184,7 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   // Safe pads: where the squad waits and where it is headed.
   for (const x0 of [-70, len + 4]) {
-    ctx.fillStyle = 'rgba(159, 178, 198, 0.85)';
+    ctx.fillStyle = DAY.ink;
     ctx.strokeStyle = 'rgba(20, 100, 200, 0.8)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -229,6 +193,15 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.stroke();
   }
   ctx.restore();
+  squadPoses(state).forEach((pose,i) => {
+    for (const finish of [false,true]) {
+      const p = padPosition(state.level.crossing,i,finish);
+      ctx.beginPath();
+      ctx.arc(p.x,p.y,10,0,Math.PI*2);
+      ctx.strokeStyle = finish && pose.arrived ? COLOR.mint : COLOR.cyan;
+      ctx.stroke();
+    }
+  });
 }
 
 /** What each watcher can currently see of the crossing, as a translucent fan. */
@@ -238,7 +211,15 @@ function drawDangerFans(ctx: CanvasRenderingContext2D, state: GameState, alpha: 
   // While charging, show the view as it would be with the cloud at the marker, so the
   // red fans shrink live and the fan learns cause and effect before letting go.
   const lines = (state.resolution?.coverage ?? state.live ?? state.baseline).lines;
-  if (state.charging && state.live) drawLiveBlocked(ctx, state, alpha);
+  ctx.beginPath();
+  for (const l of lines) {
+    if (l.state === 'open') continue;
+    ctx.moveTo(l.from.x,l.from.y);
+    ctx.lineTo(l.end.x,l.end.y);
+  }
+  ctx.strokeStyle = `rgba(${DAY.orange}, ${0.44*alpha})`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
   for (let w = 0; w < state.level.watchers.length; w++) {
     const from = state.level.watchers[w];
     const pulse = 0.85 + 0.15 * Math.sin(state.clock * 3 + w * 1.7);
@@ -301,78 +282,6 @@ function drawScanBeams(ctx: CanvasRenderingContext2D, state: GameState, alpha: n
   ctx.restore();
 }
 
-/** Sight lines the marker cloud would cut, as faint green rays stopping at the cloud edge. */
-function drawLiveBlocked(ctx: CanvasRenderingContext2D, state: GameState, alpha: number): void {
-  const live = state.live;
-  if (!live) return;
-  ctx.save();
-  ctx.strokeStyle = `rgba(12, 156, 116, ${0.5 * alpha})`;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  for (const line of live.lines) {
-    if (line.state !== 'cloud') continue;
-    ctx.moveTo(line.from.x, line.from.y);
-    ctx.lineTo(line.end.x, line.end.y);
-  }
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** Live "% hidden" readout beside the landing ring while charging. */
-function drawLiveReadout(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const live = state.live;
-  if (state.phase !== 'aim' || !state.charging || !live || state.roundIndex >= LIVE_READOUT_ROUNDS) return;
-  const pct = Math.round(live.ratio * 100);
-  const m = state.marker;
-  const r = state.level.cloudRadius;
-  const color = [COLOR.coral, COLOR.amber, COLOR.cyan, COLOR.mint][gradeFor(live.ratio)];
-  ctx.save();
-  ctx.font = '800 italic 34px "Barlow Condensed", sans-serif';
-  const label = `${pct}%`;
-  const w = 120, h = 70;
-  const { x, y } = readoutPosition(m, r, state.touch);
-  ctx.fillStyle = 'rgba(4, 12, 28, 0.88)';
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 8);
-  ctx.fill();
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = color;
-  ctx.fillText(label, x + w / 2, y + 36);
-  ctx.font = '700 14px "Barlow Condensed", sans-serif';
-  ctx.fillStyle = 'rgba(244, 249, 255, 0.8)';
-  ctx.fillText('HIDDEN', x + w / 2, y + 53);
-  ctx.restore();
-}
-
-/** "GO!" pops over the waiting squad just before it runs, and safe runners hop on arrival. */
-function drawSquadBeat(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.phase !== 'reveal') return;
-  const t = state.phaseTime - (TIMING.runStart - 0.35);
-  if (t < 0 || t > 0.75) return;
-  const { a, b } = state.level.crossing;
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const x = a.x - ((b.x - a.x) / len) * 36;
-  const y = a.y - ((b.y - a.y) / len) * 36 - 46;
-  const pop = easeOutBack(t / 0.25);
-  ctx.save();
-  ctx.globalAlpha = t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.2) : 1;
-  ctx.translate(x, y);
-  ctx.scale(pop, pop);
-  ctx.font = '800 italic 40px "Barlow Condensed", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = 'rgba(4, 12, 28, 0.9)';
-  ctx.strokeText('GO!', 0, 0);
-  ctx.fillStyle = COLOR.cyan;
-  ctx.fillText('GO!', 0, 0);
-  ctx.restore();
-}
-
 function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
   const { a, b } = state.level.crossing;
   const mid = mix(a, b, 0.5);
@@ -381,6 +290,8 @@ function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
     const pulse = 0.5 + 0.5 * Math.sin(state.clock * 3 + i * 1.7);
     ctx.save();
     ctx.translate(w.x, w.y);
+    const wake = arrival(state,0.16,0.45);
+    ctx.scale(wake,wake);
 
     ctx.strokeStyle = `rgba(${DAY.orange}, ${0.45 + 0.3 * pulse})`;
     ctx.lineWidth = 2;
@@ -389,22 +300,21 @@ function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.stroke();
 
     ctx.rotate(angle);
-    // Barrel pointing at the crossing.
-    ctx.fillStyle = `rgb(${DAY.orange})`;
+    ctx.fillStyle = DAY.slateBottom;
+    ctx.strokeStyle = DAY.rail;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(8, -5, 34, 10, 3);
-    ctx.fill();
-    ctx.fillStyle = '#f6f6f2';
-    ctx.strokeStyle = DAY.slateBottom;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.roundRect(-24,-20,46,40,13);
     ctx.fill();
     ctx.stroke();
-    // The eye.
-    ctx.fillStyle = `rgb(${DAY.orange})`;
     ctx.beginPath();
-    ctx.arc(4, 0, 6, 0, Math.PI * 2);
+    ctx.arc(15,0,15,0,Math.PI*2);
+    ctx.fillStyle = '#ff7219';
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(17,0,7,0,Math.PI*2);
+    ctx.fillStyle = DAY.slateBottom;
     ctx.fill();
     ctx.restore();
   });
@@ -450,137 +360,8 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
   ctx.restore();
 
-  ctx.font = '700 15px "Barlow Condensed", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = DAY.ink;
-  if (state.charging) {
-    ctx.font = '800 22px "Barlow Condensed", sans-serif';
-    ctx.fillStyle = DAY.ink;
-    ctx.fillRect(t.x - 46, t.y - 86, 92, 28);
-    ctx.fillStyle = state.chargeDir === 1 ? COLOR.cyan : COLOR.amber;
-    ctx.fillText(state.chargeDir === 1 ? 'POWER +' : 'POWER -', t.x, t.y - 64);
-  } else ctx.fillText('YOU', t.x, t.y + 52);
 }
 
-function dottedPath(ctx: CanvasRenderingContext2D, pts: Vec[], clock: number, color: string, alpha: number): void {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.globalAlpha = alpha;
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.setLineDash([2, 14]);
-  ctx.lineDashOffset = -clock * 40;
-  ctx.beginPath();
-  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.phase !== 'aim') return;
-  const path = state.preview.path;
-  const full = state.level.assist === 'full';
-  const radius = state.level.cloudRadius;
-
-  // The planned route. With full assist the whole bank is drawn; otherwise only the
-  // first leg and a short stub of the rebound, and the rest is the player's read.
-  if (full || path.length <= 2) {
-    // At most three legs: a long zig-zag preview would cover the whole map.
-    dottedPath(ctx, path.slice(0, 4), state.clock, DAY.ink, state.charging ? 0.45 : 0.85);
-  } else {
-    dottedPath(ctx, [path[0], path[1]], state.clock, DAY.ink, state.charging ? 0.45 : 0.85);
-    const next = path[2];
-    const dx = next.x - path[1].x;
-    const dy = next.y - path[1].y;
-    const len = Math.hypot(dx, dy) || 1;
-    const stub = Math.min(110, len);
-    const end = { x: path[1].x + (dx / len) * stub, y: path[1].y + (dy / len) * stub };
-    const g = ctx.createLinearGradient(path[1].x, path[1].y, end.x, end.y);
-    g.addColorStop(0, 'rgba(226, 132, 0, 1)');
-    g.addColorStop(1, 'rgba(226, 132, 0, 0)');
-    ctx.save();
-    ctx.strokeStyle = g;
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(path[1].x, path[1].y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Bounce markers on the visible part of the route.
-  const lastMarker = full ? Math.min(3, path.length - 1) : Math.min(2, path.length - 1);
-  for (let i = 1; i < lastMarker; i++) {
-    const p = path[i];
-    ctx.fillStyle = COLOR.amber;
-    ctx.strokeStyle = DAY.ink;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(226, 132, 0, 0.7)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 13 + 3 * Math.sin(state.clock * 6), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  if (!state.charging) return;
-
-  // Live power: a solid line runs out along the route and the ring shows the landing right now.
-  const live = state.charged?.path ?? [];
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.shadowColor = 'rgba(20, 121, 255, 0.5)';
-  ctx.shadowBlur = 10;
-  ctx.strokeStyle = DAY.blue;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  live.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-  ctx.stroke();
-  ctx.restore();
-
-  const m = state.marker;
-  ctx.save();
-  ctx.fillStyle = 'rgba(20, 121, 255, 0.14)';
-  ctx.strokeStyle = DAY.blue;
-  ctx.lineWidth = 3.5;
-  ctx.setLineDash([10, 9]);
-  ctx.lineDashOffset = state.clock * 56 * state.chargeDir;
-  ctx.beginPath();
-  ctx.arc(m.x, m.y, radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = DAY.blue;
-  ctx.beginPath();
-  ctx.arc(m.x, m.y, 8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Power gauge around the thrower.
-  const t = state.level.thrower;
-  const top = Math.max(1, state.preview.length);
-  const share = Math.max(0, Math.min(1, state.charge / top));
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(11, 42, 85, 0.22)';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.arc(t.x, t.y, 44, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = state.chargeDir === -1 ? '#e28400' : DAY.blue;
-  ctx.beginPath();
-  ctx.arc(t.x, t.y, 44, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The board and safe mode share the same contact and capsule drawing. */
 export function drawFlight(ctx: CanvasRenderingContext2D, flight: Flight, seconds: number): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -601,7 +382,7 @@ export function drawFlight(ctx: CanvasRenderingContext2D, flight: Flight, second
     ctx.stroke();
   }
   ctx.restore();
-  if (seconds >= flight.duration) return;
+  if (seconds >= flight.duration + 0.095) return;
   const { point: p, hop, spin, squeeze, axis } = flightPose(flight, seconds);
   ctx.save();
   const trail = flightTrail(flight, seconds);
@@ -621,11 +402,18 @@ export function drawFlight(ctx: CanvasRenderingContext2D, flight: Flight, second
   }
   ctx.globalAlpha = 1;
   ctx.translate(p.x, p.y);
-  ctx.fillStyle = 'rgba(5,22,52,' + (0.48 - hop * 0.007) + ')';
+  ctx.fillStyle = 'rgba(5,22,52,' + (0.48 - hop * 0.003) + ')';
   ctx.beginPath();
   ctx.ellipse(2, 5, 16 - hop * 0.1, 9 - hop * 0.06, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.translate(0, -hop * 0.56);
+  if (seconds >= flight.duration) {
+    ctx.fillStyle = '#59faffbb';
+    ctx.beginPath();
+    ctx.arc(0,0,14+220*(seconds-flight.duration),0,Math.PI*2);
+    ctx.fill();
+    ctx.scale(1,1-0.75*smooth((seconds-flight.duration)/0.05));
+  }
   ctx.rotate(axis);
   ctx.scale(1 - squeeze * 0.28, 1 + squeeze * 0.22);
   const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
@@ -665,53 +453,47 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   // Ground shadow under the cloud so it sits on the map, not on the glass.
   const shadow = ctx.createRadialGradient(10, 14, radius * 0.3, 10, 14, radius * 1.25);
-  shadow.addColorStop(0, `rgba(70, 52, 24, ${0.5 * clamp01(age / TIMING.bloom)})`);
-  shadow.addColorStop(1, 'rgba(70, 52, 24, 0)');
+  shadow.addColorStop(0, `rgba(28, 47, 85, ${0.5 * clamp01(age / TIMING.bloom)})`);
+  shadow.addColorStop(1, 'rgba(28, 47, 85, 0)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
   ctx.arc(10, 14, radius * 1.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Solid core at the true blocking radius, so what you see is what counts.
-  const grow = easeOutBack(age / TIMING.bloom);
-  const core = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, radius * grow);
-  core.addColorStop(0, 'rgba(250, 252, 255, 0.96)');
-  core.addColorStop(0.82, 'rgba(226, 238, 252, 0.9)');
-  core.addColorStop(0.97, 'rgba(120, 170, 230, 0.55)');
-  core.addColorStop(1, 'rgba(120, 170, 230, 0)');
-  ctx.fillStyle = core;
   ctx.beginPath();
-  ctx.arc(0, 0, Math.max(1, radius * grow), 0, Math.PI * 2);
-  ctx.fill();
-
-  for (const puff of state.puffs) {
-    const k = easeOutBack((age - puff.delay) / (TIMING.bloom * 1.4));
-    if (k <= 0) continue;
-    // Puffs burst outward from the canister and then drift and breathe.
-    const drift = Math.min(1, age / 4);
-    const x = puff.dx * k + Math.sin(state.clock * 0.9 + puff.phase) * 4 * drift;
-    const y = puff.dy * k + Math.cos(state.clock * 0.7 + puff.phase) * 3 * drift;
-    const r = puff.r * k * (1 + 0.04 * Math.sin(state.clock * 1.6 + puff.phase));
+  ctx.arc(0,0,radius,0,Math.PI*2);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#06dbf9';
+  ctx.stroke();
+  ctx.clip();
+  const lobes = state.puffs.map((p,i)=>({...billow(p,i,radius,age,state.clock),p})).sort((a,b)=>a.h-b.h);
+  for (const {x,y,r,h,p} of lobes) {
+    if (r < 1) continue;
+    const grad = ctx.createRadialGradient(x-r*0.36,y-r*0.42,0,x,y,r);
+    grad.addColorStop(0,'#fffef8');
+    grad.addColorStop(0.56,h > radius*0.45 ? '#ebfaff' : '#c5e3ff');
+    grad.addColorStop(0.91,'#86afe9');
+    grad.addColorStop(1,'#476bc19a');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
     if (ready) {
-      const img = sprites[puff.sprite % sprites.length];
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(puff.angle + puff.spin * age);
-      ctx.globalAlpha = 0.92;
-      ctx.drawImage(img, -r * 1.25, -r * 1.25, r * 2.5, r * 2.5);
-      ctx.restore();
-    } else {
-      const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.3, r * 0.1, x, y, r);
-      g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      g.addColorStop(0.7, 'rgba(232, 243, 255, 0.75)');
-      g.addColorStop(1, 'rgba(210, 230, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(sprites[p.sprite], x-r,y-r,r*2,r*2);
+      ctx.globalAlpha = 1;
     }
   }
-
+  ctx.globalAlpha = smooth((age-0.15)/0.22);
+  for (const hit of contacts(state.resolution!.coverage)) {
+    const x = hit.x-center.x, y=hit.y-center.y;
+    const glow = ctx.createRadialGradient(x,y,0,x,y,radius*0.39);
+    glow.addColorStop(0,'#fff689');
+    glow.addColorStop(0.3,'#ff913cbd');
+    glow.addColorStop(1,'#ff711900');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+  }
   ctx.restore();
 }
 
@@ -729,7 +511,7 @@ function drawSweep(ctx: CanvasRenderingContext2D, state: GameState): void {
     if (line.state === 'wall') continue;
     const tip = mix(line.from, line.end, p);
     const blocked = line.state === 'cloud';
-    ctx.strokeStyle = blocked ? DAY.green : COLOR.coral;
+    ctx.strokeStyle = blocked ? '#f69037' : COLOR.coral;
     ctx.globalAlpha = (blocked ? 0.6 : 0.9) * fade;
     ctx.lineWidth = blocked ? 2 : 3;
     ctx.beginPath();
@@ -770,48 +552,43 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: Retur
       ctx.arc(x, y, pose.last ? 23 : 15, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.globalAlpha = alpha;
-    // The same runner as the 3D view, seen from straight above: navy pack, white shoulder pads, blue helmet with
-    // a paler crown. Drawn in code so it stays sharp at any size. "Up" in local space is the way the runner faces.
-    ctx.translate(x, y);
-    ctx.rotate(heading + Math.PI / 2);
+    const cloud = state.resolution?.cloud;
+    const hidden = cloud && !pose.arrived && Math.hypot(x-cloud.center.x,pose.y-cloud.center.y)<cloud.radius;
+    ctx.globalAlpha = hidden ? 0.72 : 1;
+    ctx.translate(x, y - 106*(1-arrival(state,0.22+i*0.065,0.44)));
+    ctx.rotate(heading + Math.PI/2 + pose.glance*0.5 + pose.tumble*4.4);
     if (running) ctx.rotate(pose.stride * 0.12);
-    if (pose.ready) ctx.scale(1 + pose.ready * 0.12, 1 - pose.ready * 0.18);
-    if (spotted) {
-      // A coral mark under a runner who has been tagged out.
-      ctx.fillStyle = 'rgba(255, 90, 106, 0.45)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.scale(1+pose.ready*0.14,1-pose.ready*0.24-pose.tumble*0.4);
+    ctx.fillStyle = DAY.slateBottom;
+    const tint = spotted ? COLOR.coral : CRESTS[i];
+    for (const side of [-1,1]) {
+      const swing = side*pose.stride*8;
+      ctx.fillStyle = DAY.ink;
+      ctx.fillRect(side*5-2,3+swing,4,10);
+      ctx.fillStyle = tint;
+      ctx.fillRect(side*(11+pose.cheer*3)-3,-3-swing-pose.cheer*(6+i),6,7);
     }
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(11, 42, 85, 0.55)';
-    ctx.fillStyle = '#12305c';
     ctx.beginPath();
-    ctx.roundRect(-6.5, 3, 13, 10, 3);
+    ctx.roundRect(-10,-11,20,22,6);
+    ctx.fillStyle = spotted ? COLOR.coral : pose.arrived ? '#008d79' : '#0661dd';
     ctx.fill();
-    ctx.fillStyle = spotted ? '#ffc2c7' : '#ffffff';
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(side * 9.5, 1, 4.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.fillStyle = spotted ? COLOR.coral : '#2f8ef0';
-    ctx.beginPath();
-    ctx.arc(0, -1, 8.6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.strokeStyle = DAY.ink;
+    ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = spotted ? '#ff9aa3' : '#9fd6ff';
     ctx.beginPath();
-    ctx.arc(0, -1.5, 4.6, 0, Math.PI * 2);
+    ctx.moveTo(-5,4);
+    ctx.lineTo(0,17+i);
+    ctx.lineTo(5,4);
+    ctx.fillStyle = tint;
     ctx.fill();
-    if (!spotted) {
-      ctx.fillStyle = COLOR.cyan;
-      ctx.beginPath();
-      ctx.arc(0, 10, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.beginPath();
+    ctx.arc(0,-7,6,0,Math.PI*2);
+    ctx.fillStyle = DAY.ink;
+    ctx.fill();
+    ctx.strokeStyle = COLOR.amber;
+    ctx.stroke();
+    ctx.fillStyle = COLOR.cyan;
+    ctx.fillRect(-2,-10,4,6);
     ctx.restore();
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -876,42 +653,44 @@ function drawEffects(ctx: CanvasRenderingContext2D, state: GameState): void {
 }
 
 /** Draw one frame of the world. The context is already scaled to world units. */
-export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState): void {
+export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, reduced=false, hero=false): void {
   ctx.save();
-  if (state.shake > 0) {
+  if (hero || (!reduced && state.resolution)) {
+    const {a,b} = state.level.crossing;
+    const k = hero || state.phase !== 'reveal' ? 1 : smooth((state.phaseTime-0.15)/0.87);
+    const zoom = 1 + (hero ? 0.93 : Math.min(0.63,324/(Math.abs(a.y-b.y)*0.5+78)-1))*k;
+    ctx.fillStyle = DAY.skyTop;
+    ctx.fillRect(0,0,1600,900);
+    ctx.translate(800+(hero?300:0),450+(hero?0:18*k));
+    ctx.scale(zoom,zoom);
+    ctx.translate(-800*(1-k)-(a.x+b.x)*0.5*k,-450*(1-k)-(a.y+b.y)*0.5*k);
+  }
+  if (!reduced && state.shake > 0) {
     ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
   }
-  drawBackdrop(ctx, state.clock);
+  drawBackdrop(ctx, reduced ? 0 : state.clock,state.pro);
   drawCrossing(ctx, state);
 
-  const fanAlpha =
-    state.phase === 'aim' || state.phase === 'intro' || state.phase === 'attract'
-      ? 1
-      : state.phase === 'flight'
-        ? 0.7
-        : state.phase === 'reveal'
-          ? Math.max(0, 0.7 - state.phaseTime * 2.5)
-          : 0;
+  const fanAlpha = arrival(state,0.36,0.42) * (state.resolution ? 0.76 : 1);
   drawDangerFans(ctx, state, fanAlpha);
-  drawScanBeams(ctx, state, state.phase === 'aim' || state.phase === 'intro' || state.phase === 'attract' ? 1 : 0);
+  drawScanBeams(ctx, state, state.phase === 'aim' || state.phase === 'intro' ? fanAlpha : 0);
   drawBlocks(ctx, state);
   const poses = squadPoses(state);
-  drawSquadBeat(ctx, state);
+
   drawWatchers(ctx, state);
   drawThrower(ctx, state);
   drawSweep(ctx, state);
   drawCloud(ctx, state);
-  // Decorative wisps extend beyond the blocking radius. Keep exposed runners readable.
+
   drawSquad(ctx, state, poses, false);
   drawSquad(ctx, state, poses, true);
-  drawAimGuide(ctx, state);
-  drawLiveReadout(ctx, state);
+  drawAim(ctx,state);
   if (state.flight && (state.phase === 'flight' || state.phase === 'reveal')) {
     drawFlight(ctx, state.flight, state.phaseTime + (state.phase === 'flight' ? 0 : state.flight.duration));
   }
   drawEffects(ctx, state);
   ctx.restore();
-  if (state.flash > 0) {
+  if (!reduced && state.flash > 0) {
     ctx.fillStyle = `rgba(220, 255, 240, ${state.flash * 0.45})`;
     ctx.fillRect(0, 0, WORLD.w, WORLD.h);
   }

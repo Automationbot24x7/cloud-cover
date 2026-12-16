@@ -237,8 +237,8 @@ function drawSquad(ctx: CanvasRenderingContext2D, poses: ReturnType<typeof spect
 }
 
 function drawCloud(ctx: CanvasRenderingContext2D, center: Vec, radius: number, clock: number): void {
-  const size = radius * (1 + 0.025 * Math.sin(clock * 1.8));
-  const cloud = ctx.createRadialGradient(center.x - size * 0.25, center.y - size * 0.3, size * 0.08, center.x, center.y, size);
+  const size = radius;
+  const cloud = ctx.createRadialGradient(center.x - size * (0.25 + 0.06 * Math.sin(clock*1.8)), center.y - size * 0.3, size * 0.08, center.x, center.y, size);
   cloud.addColorStop(0, 'rgba(244, 249, 255, 0.86)');
   cloud.addColorStop(0.62, 'rgba(210, 230, 255, 0.64)');
   cloud.addColorStop(1, 'rgba(127, 224, 255, 0.08)');

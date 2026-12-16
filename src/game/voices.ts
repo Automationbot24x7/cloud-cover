@@ -142,6 +142,9 @@ export const voices = {
 
   /** Smoke vents: a sub thump and a small pop, then turbulent gas that swells and rolls for two seconds. */
   bloom(ctx: Ctx, dest: AudioNode, t: number): void {
+    // A short intake, then an airy octave as the pressure wave opens.
+    tone(ctx,dest,t,{freq:570,to:195,glide:0.047,peak:0.066,attack:0.002,decay:0.052});
+    tone(ctx,dest,t+0.055,{freq:330,to:660,glide:0.19,peak:0.045,attack:0.047,decay:0.39});
     tone(ctx, saturator(ctx, dest, 3), t, { freq: 90, to: 38, glide: 0.12, peak: 0.55, attack: 0.004, decay: 0.3 });
     noise(ctx, dest, t, { type: 'bandpass', freq: 1200, q: 1.2, peak: 0.12, attack: 0.002, decay: 0.035 });
     const src = ctx.createBufferSource();

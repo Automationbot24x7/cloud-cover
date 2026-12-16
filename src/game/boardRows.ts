@@ -1,9 +1,12 @@
 import type { ScoreEntry } from './store';
 
 /** Render leaderboard rows, optionally highlighting entries at a given timestamp. */
-export function renderBoardRows(list: HTMLElement, entries: ScoreEntry[], rows: number, highlightAt?: number): void {
+export function renderBoardRows(list: HTMLElement, entries: ScoreEntry[], rows: number, highlightAt?: number, includeMine = false): void {
   list.replaceChildren();
-  for (let i = 0; i < rows; i++) {
+  const mine = highlightAt === undefined ? -1 : entries.findIndex(e => e.at === highlightAt);
+  const count = includeMine && mine >= rows ? rows + 1 : rows;
+  for (let row = 0; row < count; row++) {
+    const i = row === rows ? mine : row;
     const entry = entries[i];
     const li = document.createElement('li');
     const pos = document.createElement('span');
