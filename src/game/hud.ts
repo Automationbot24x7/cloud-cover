@@ -1,6 +1,6 @@
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
-import { GRADE_LABEL } from './game';
+import { GRADE_LABEL } from '../core/resolution';
 import { THROW, WORLD, type Level } from './levels';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
@@ -266,6 +266,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('toast-points').textContent = `+${result.points.toLocaleString('en-US')}`;
       const chips = el('toast-chips');
       chips.replaceChildren();
+      const safe = document.createElement('span');
+      safe.className = 'chip';
+      safe.textContent = `${result.saved}/${SQUAD_SIZE} SAFE`;
+      chips.append(safe);
       if (result.pro) {
         const chip = document.createElement('span');
         chip.className = 'chip pro';

@@ -1,24 +1,9 @@
-import type { Cloud, Coverage, Segment, ThrowResult, Vec } from '../core/types';
+import { RUN_LENGTH, RUN_START, type RoundResolution, type RoundResult } from '../core/resolution';
+export { SQUAD_SIZE, type Grade, type RoundResult } from '../core/resolution';
+import type { Coverage, Segment, ThrowResult, Vec } from '../core/types';
 import type { Level } from './levels';
 
 export type Phase = 'attract' | 'intro' | 'aim' | 'flight' | 'reveal' | 'result' | 'summary';
-
-/** 0 exposed, 1 thin cover, 2 covered, 3 perfect cover. */
-export type Grade = 0 | 1 | 2 | 3;
-
-export interface RoundResult {
-  levelId: string;
-  ratio: number;
-  grade: Grade;
-  points: number;
-  basePoints: number;
-  timeBonus: number;
-  styleBonus: number;
-  saved: number;
-  bounces: number;
-  /** Scored as the pro round (points multiplied). */
-  pro: boolean;
-}
 
 export interface Puff {
   dx: number;
@@ -54,17 +39,6 @@ export interface Ring {
   to: number;
   color: string;
 }
-
-export interface Runner {
-  /** Delay before this runner leaves cover, seconds. */
-  delay: number;
-  /** Sideways offset from the lane centre, world units. */
-  lane: number;
-  /** Where along the crossing (0..1) a spotted runner is stopped. 1 means it makes it. */
-  stopAt: number;
-}
-
-export const SQUAD_SIZE = 5;
 
 export interface GameState {
   phase: Phase;
@@ -108,11 +82,9 @@ export interface GameState {
   bouncesHeard: number;
   canister: Vec;
 
-  cloud: Cloud | null;
+  resolution: RoundResolution | null;
   puffs: Puff[];
-  coverage: Coverage | null;
   blocksHeard: number;
-  runners: Runner[];
 
   results: RoundResult[];
   score: number;
@@ -138,8 +110,8 @@ export const TIMING = {
   bloom: 0.38,
   sweepStart: 0.22,
   sweepLength: 0.75,
-  runStart: 0.95,
-  runLength: 1.05,
+  runStart: RUN_START,
+  runLength: RUN_LENGTH,
   reveal: 2.15,
   result: 1.45,
 } as const;

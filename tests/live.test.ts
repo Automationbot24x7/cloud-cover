@@ -13,8 +13,8 @@ describe('live view reducer', () => {
       { type: 'round', index: 1, total: 2, levelId: 'doorway' },
       { type: 'aim', marker: { x: 950, y: 430 }, charging: true, ratio: 0.98 },
       { type: 'cloud', center: { x: 980, y: 440 }, radius: 100 },
-      { type: 'result', ratio: 0.98, grade: 3, saved: 5, points: 900, score: 1510 },
-      { type: 'summary', score: 1510, saved: 9, squad: 10 },
+      { type: 'result', ratio: 0.98, grade: 2, saved: 4, points: 900, score: 1510 },
+      { type: 'summary', score: 1510, saved: 8, squad: 10 },
     ];
     messages.forEach((message, index) => {
       view = reduceLive(view, message, (index + 1) * 100);
@@ -26,10 +26,10 @@ describe('live view reducer', () => {
       roundTotal: 2,
       levelId: 'doorway',
       totalScore: 1510,
-      saved: 9,
+      saved: 8,
       squad: 10,
       at: 1000,
-      lastResult: { ratio: 0.98, grade: 3, saved: 5, points: 900, score: 1510 },
+      lastResult: { ratio: 0.98, grade: 2, saved: 4, points: 900, score: 1510 },
     });
   });
 

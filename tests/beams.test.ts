@@ -1,3 +1,6 @@
+import { resolveRound } from '../src/core/resolution';
+import { sightLine } from '../src/core/vision';
+import { posesAt } from '../src/game/squad';
 import { describe, expect, it } from 'vitest';
 import { computeThrow } from '../src/core/throw';
 import { computeCoverage } from '../src/core/vision';
@@ -20,14 +23,37 @@ describe('camera beams match the scored sight lines', () => {
         const rad = (deg * Math.PI) / 180;
         for (let power = 200; power <= THROW.maxRange; power += 260) {
           const target = { x: level.thrower.x + Math.cos(rad) * power, y: level.thrower.y + Math.sin(rad) * power };
-          const cloud = { center: computeThrow(level.thrower, target, walls, THROW).landing, radius: level.cloudRadius };
+          const thrown = computeThrow(level.thrower, target, walls, THROW);
+          const round = resolveRound(level, walls, thrown, 5, false);
+          const { cloud, result, runners } = round;
           const coverage = computeCoverage(level.watchers, samples, walls, [cloud]);
+          expect(result.grade === 3).toBe(coverage.open === 0);
+          expect(result.saved === 5).toBe(coverage.open === 0);
+          expect(runners.filter(r => !r.exposure)).toHaveLength(result.saved);
+          runners.forEach((runner, index) => {
+            const line = runner.exposure;
+            if (!line) return;
+            expect(level.watchers).toContain(line.from);
+            expect(round.coverage.lines).toContain(line);
+            expect(line.to).toEqual(runner.position);
+            expect(sightLine(line.from, runner.position, walls, [cloud]).state).toBe('open');
+            for (const spread of [1, 1.75]) {
+              const pose = posesAt(level.crossing, runners, runner.eventAt, spread)[index];
+              expect(pose.spotted).toBe(true);
+              expect(pose.x).toBe(line.to.x);
+              expect(pose.y).toBe(line.to.y);
+            }
+          });
           level.watchers.forEach((w, wi) => {
             const fan = sampleFan(w, samples, walls, [cloud], 1900, SUB);
+            const start = wi * samples.length;
+            const scored = sampleFan(w, samples, walls, [cloud], 1900, SUB, round.coverage.lines.slice(start, start + samples.length));
             samples.forEach((s, i) => {
               const point = fan[i * (SUB + 1)];
               const lit = Math.hypot(point.x - w.x, point.y - w.y) >= Math.hypot(s.x - w.x, s.y - w.y) - 1e-3;
               expect(lit).toBe(coverage.lines[wi * samples.length + i].state === 'open');
+              const end = scored[i * (SUB + 1)];
+              expect(end).toBe(round.coverage.lines[start + i].end);
               checked++;
             });
             // Between two blocked samples, no in-between ray may reach the lane either.

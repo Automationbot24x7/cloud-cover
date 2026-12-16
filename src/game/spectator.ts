@@ -1,23 +1,23 @@
-import type { Vec } from '../core/types';
-import { computeCoverage, sampleSegment } from '../core/vision';
+import { posesAt } from './squad';
+import { TIMING } from './state';
+import type { Coverage, Vec } from '../core/types';
+import { computeCoverage, crossingSamples } from '../core/vision';
 import { COLOR } from './render';
 import { ARENA, WORLD, wallsOf, type Level } from './levels';
 import type { LiveView } from './live';
 
-const MAP_SAMPLES = 24;
-const FAN_CACHE = new Map<string, { samples: Vec[]; lines: ReturnType<typeof computeCoverage>['lines'] }>();
 
 /** Draw a top-down spectator view of the current level and live run state. */
 export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view: LiveView, clock: number): void {
   ctx.clearRect(0, 0, WORLD.w, WORLD.h);
   drawBackdrop(ctx, clock);
   drawCrossing(ctx, level, clock);
-  drawFans(ctx, level, clock);
+  drawFans(ctx, spectatorCoverage(level, view));
   drawBlocks(ctx, level);
   drawThrower(ctx, level.thrower);
   drawWatchers(ctx, level.watchers, clock);
-  drawSquad(ctx, level, view);
   if (view.cloud) drawCloud(ctx, view.cloud.center, view.cloud.radius, clock);
+  drawSquad(ctx, level, view);
   if (view.status === 'aiming' && view.charging && view.marker) {
     drawMarker(ctx, view.marker, level.cloudRadius, clock);
   } else if (view.status === 'flying' && view.marker) {
@@ -103,45 +103,25 @@ function drawCrossing(ctx: CanvasRenderingContext2D, level: Level, clock: number
   ctx.restore();
 }
 
-function drawFans(ctx: CanvasRenderingContext2D, level: Level, clock: number): void {
-  const fan = fanFor(level);
-  const perWatcher = fan.samples.length;
-  ctx.save();
-  for (let watcherIndex = 0; watcherIndex < level.watchers.length; watcherIndex++) {
-    const watcher = level.watchers[watcherIndex];
-    let start = -1;
-    const pulse = 0.9 + 0.1 * Math.sin(clock * 2.4 + watcherIndex);
-    ctx.fillStyle = `rgba(255, 90, 106, ${0.105 * pulse})`;
-    ctx.strokeStyle = `rgba(255, 90, 106, ${0.3 * pulse})`;
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= perWatcher; i++) {
-      const visible = i < perWatcher && fan.lines[watcherIndex * perWatcher + i].state === 'open';
-      if (visible && start < 0) start = i;
-      if (!visible && start >= 0) {
-        const first = fan.samples[start];
-        const last = fan.samples[i - 1];
-        ctx.beginPath();
-        ctx.moveTo(watcher.x, watcher.y);
-        ctx.lineTo(first.x, first.y);
-        ctx.lineTo(last.x, last.y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        start = -1;
-      }
-    }
-  }
-  ctx.restore();
+/** Before landing the board follows the same marker and inset samples as the game. */
+export function spectatorCoverage(level: Level, view: LiveView): Coverage {
+  if (view.resolution) return view.resolution.coverage;
+  const cloud = view.cloud ?? (view.charging && view.marker ? { center: view.marker, radius: level.cloudRadius } : null);
+  return computeCoverage(level.watchers, crossingSamples(level), wallsOf(level), cloud ? [cloud] : []);
 }
 
-function fanFor(level: Level): { samples: Vec[]; lines: ReturnType<typeof computeCoverage>['lines'] } {
-  const cached = FAN_CACHE.get(level.id);
-  if (cached) return cached;
-  const samples = sampleSegment(level.crossing.a, level.crossing.b, MAP_SAMPLES);
-  const lines = computeCoverage(level.watchers, samples, wallsOf(level), []).lines;
-  const fan = { samples, lines };
-  FAN_CACHE.set(level.id, fan);
-  return fan;
+function drawFans(ctx: CanvasRenderingContext2D, coverage: Coverage): void {
+  ctx.save();
+  ctx.lineWidth = 2;
+  for (const line of coverage.lines) {
+    if (line.state === 'wall') continue;
+    ctx.strokeStyle = line.state === 'open' ? 'rgba(255, 90, 106, 0.55)' : 'rgba(61, 242, 180, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(line.from.x, line.from.y);
+    ctx.lineTo(line.end.x, line.end.y);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawBlocks(ctx: CanvasRenderingContext2D, level: Level): void {
@@ -217,20 +197,22 @@ function drawWatchers(ctx: CanvasRenderingContext2D, watchers: Vec[], clock: num
   }
 }
 
+export function spectatorPoses(level: Level, view: LiveView, now: number) {
+  const elapsed = view.lastResult ? TIMING.reveal : (now - view.landedAt) / 1000;
+  return posesAt(level.crossing, view.resolution?.runners, elapsed);
+}
+
 function drawSquad(ctx: CanvasRenderingContext2D, level: Level, view: LiveView): void {
-  const { a, b } = level.crossing;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
-  const nx = -uy;
-  const ny = ux;
-  const formation: Array<readonly [number, number]> = [[22, -13], [22, 13], [48, -26], [48, 0], [48, 26]];
-  for (let i = 0; i < formation.length; i++) {
-    const [back, side] = formation[i];
-    const point = { x: a.x - ux * back + nx * side, y: a.y - uy * back + ny * side };
-    ctx.fillStyle = view.lastResult ? (i < view.lastResult.saved ? COLOR.mint : COLOR.coral) : COLOR.cyan;
+  for (const point of spectatorPoses(level, view, Date.now())) {
+    if (point.exposure) {
+      ctx.strokeStyle = COLOR.coral;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(point.exposure.from.x, point.exposure.from.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = point.spotted ? COLOR.coral : point.arrived ? COLOR.mint : COLOR.cyan;
     ctx.strokeStyle = 'rgba(4, 12, 28, 0.9)';
     ctx.lineWidth = 3;
     ctx.beginPath();

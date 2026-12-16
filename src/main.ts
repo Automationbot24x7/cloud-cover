@@ -6,8 +6,10 @@ import '@fontsource/barlow/500.css';
 import './style.css';
 import './operator.css';
 
+import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
 import type { Vec } from './core/types';
-import { isMuted, setMuted, setQuiet, unlock, updateMusic } from './game/audio';
+import { isMuted, setMuted, unlock, updateMusic } from './game/audio';
+import { createDemo, TITLE_SECONDS } from './game/demo';
 import { createGame } from './game/game';
 import { createHud } from './game/hud';
 import { LEVELS, WORLD } from './game/levels';
@@ -152,7 +154,7 @@ let liveSnapshot = initialLiveView();
 
 /** Publishes live state without interrupting the game if browser messaging is unavailable. */
 function sendLive(message: LiveMessage): void {
-  liveSnapshot = reduceLive(liveSnapshot, message);
+  liveSnapshot = reduceLive(liveSnapshot, message, Date.now());
   publishLive(message);
 }
 
@@ -201,7 +203,7 @@ const game = createGame({
       type: 'summary',
       score,
       saved: results.reduce((total, result) => total + result.saved, 0),
-      squad: game.totalRounds * 5,
+      squad: game.totalRounds * SQUAD_SIZE,
     });
     hud.showSummary(results, score, par);
   },
@@ -212,6 +214,7 @@ const hud = createHud(
     play: () => {
       unlock();
       setMuted(isMuted());
+      if (demoOn) stopDemo();
       hud.hideAttract();
       game.start();
     },
@@ -303,12 +306,8 @@ window.addEventListener('keydown', (event) => {
 });
 
 // ---------- Title-screen demo ----------
-// Between players the title steps aside every few seconds and the game plays one perfect throw by itself,
-// silently, on the first map. The queue learns aim, hold, release by watching. It runs on its own game
-// instance, so the real run, the scores and the spectator feed never see it.
-const DEMO_LEVEL = LEVELS.find((l) => l.id === 'open-gap') ?? LEVELS[0];
-const TITLE_SECONDS = 8;
-const demo = createGame({}, { maps: [DEMO_LEVEL] });
+const demo = createDemo();
+const demoTag = document.querySelector('.attract-demo-tag') as HTMLElement;
 const attractEl = document.getElementById('attract') as HTMLElement;
 let attractClock = 0;
 let demoOn = false;
@@ -316,10 +315,8 @@ let demoOn = false;
 function startDemo(): void {
   demoOn = true;
   attractEl.classList.add('demo');
-  setQuiet(true);
-  demo.reset();
+  demoTag.textContent = 'DEMO';
   demo.start();
-  setQuiet(false);
 }
 
 function stopDemo(): void {
@@ -329,20 +326,11 @@ function stopDemo(): void {
 }
 
 function stepDemo(dt: number): void {
+  demo.step(dt);
   const s = demo.state;
-  setQuiet(true);
-  if (s.phase === 'aim') {
-    // Smoke straight onto the middle of the crossing: the clearest picture of the idea.
-    const t = s.level.thrower;
-    const { a, b } = s.level.crossing;
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    demo.pointer(mid);
-    const power = Math.hypot(mid.x - t.x, mid.y - t.y);
-    if (!s.charging && s.phaseTime > 0.6) demo.press();
-    else if (s.charging && s.charge >= power - 8) demo.release();
+  if (s.phase === 'result' && s.resolution) {
+    demoTag.textContent = `DEMO  ${s.resolution.result.saved}/${SQUAD_SIZE} SAFE`;
   }
-  demo.update(dt);
-  setQuiet(false);
   if (s.phase === 'summary' || (s.phase === 'result' && s.phaseTime > 1.3)) stopDemo();
 }
 
@@ -383,7 +371,7 @@ function frame(now: number): void {
       type: 'aim',
       marker: { ...st.marker },
       charging: st.charging,
-      ratio: st.charging ? st.live?.ratio ?? null : null,
+      ratio: st.charging && st.roundIndex < LIVE_READOUT_ROUNDS ? st.live?.ratio ?? null : null,
     });
     lastAimPublish = now;
   }
@@ -391,8 +379,8 @@ function frame(now: number): void {
     sendLive({ type: 'flight', marker: { ...st.canister } });
     lastFlightPublish = now;
   }
-  if (!frozen && st.cloud && !cloudPublished) {
-    sendLive({ type: 'cloud', center: { ...st.cloud.center }, radius: st.cloud.radius });
+  if (!frozen && st.resolution && !cloudPublished) {
+    sendLive({ type: 'cloud', ...st.resolution.cloud, resolution: st.resolution });
     cloudPublished = true;
   }
   updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, st.charge / Math.max(1, st.preview.length)) : 0);

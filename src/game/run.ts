@@ -1,10 +1,9 @@
+import { PRO_MULTIPLIER } from '../core/resolution';
+export { PRO_MULTIPLIER } from '../core/resolution';
 import type { Level, Tier } from './levels';
 
 /** The difficulty of each of the six rounds in a run. The last round is the Map of the Day. */
 export const RUN_TIERS: readonly Tier[] = [1, 2, 3, 3, 4, 5];
-
-/** Points multiplier for the pro round. */
-export const PRO_MULTIPLIER = 1.5;
 
 /** True for the last round of a full-length run: the pro round. Short test runs have none. */
 export function isProRound(index: number, total: number): boolean {
@@ -13,7 +12,7 @@ export function isProRound(index: number, total: number): boolean {
 
 /**
  * Today's par: the score of a sharp run on these maps. Full cover on every map, thrown with half the timer left,
- * and one bank shot on maps from tier 3 (two on the Map of the Day tier), matching the points rules in game.ts.
+ * and one bank shot on maps from tier 3 (two on the Map of the Day tier), matching the points rules in resolution.ts.
  */
 export function parFor(run: readonly Level[]): number {
   return run.reduce((sum, level, i) => {

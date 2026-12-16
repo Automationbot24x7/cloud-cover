@@ -2,7 +2,9 @@ import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
 import type { SightLine, Vec } from '../core/types';
 import { ARENA, WORLD } from './levels';
-import { SQUAD_SIZE, TIMING, type GameState, LIVE_READOUT_ROUNDS } from './state';
+import { gradeFor } from '../core/resolution';
+import { squadPoses } from './squad';
+import { TIMING, type GameState, LIVE_READOUT_ROUNDS } from './state';
 
 export const COLOR = {
   bgTop: '#06122a',
@@ -233,7 +235,7 @@ function drawDangerFans(ctx: CanvasRenderingContext2D, state: GameState, alpha: 
   const perWatcher = state.samples.length;
   // While charging, show the view as it would be with the cloud at the marker, so the
   // red fans shrink live and the fan learns cause and effect before letting go.
-  const lines = state.charging && state.live ? state.live.lines : state.baseline.lines;
+  const lines = (state.resolution?.coverage ?? state.live ?? state.baseline).lines;
   if (state.charging && state.live) drawLiveBlocked(ctx, state, alpha);
   for (let w = 0; w < state.level.watchers.length; w++) {
     const from = state.level.watchers[w];
@@ -269,7 +271,7 @@ function drawDangerFans(ctx: CanvasRenderingContext2D, state: GameState, alpha: 
 function drawScanBeams(ctx: CanvasRenderingContext2D, state: GameState, alpha: number): void {
   if (alpha <= 0) return;
   const perWatcher = state.samples.length;
-  const lines = state.charging && state.live ? state.live.lines : state.baseline.lines;
+  const lines = (state.resolution?.coverage ?? state.live ?? state.baseline).lines;
   ctx.save();
   ctx.lineCap = 'round';
   for (let w = 0; w < state.level.watchers.length; w++) {
@@ -321,7 +323,7 @@ function drawLiveReadout(ctx: CanvasRenderingContext2D, state: GameState): void 
   const pct = Math.round(live.ratio * 100);
   const m = state.marker;
   const r = state.level.cloudRadius;
-  const color = pct >= 97 ? COLOR.mint : pct >= 70 ? COLOR.cyan : pct >= 35 ? COLOR.amber : COLOR.coral;
+  const color = [COLOR.coral, COLOR.amber, COLOR.cyan, COLOR.mint][gradeFor(live.ratio)];
   ctx.save();
   ctx.font = '800 italic 34px "Barlow Condensed", sans-serif';
   const label = `${pct}%`;
@@ -615,7 +617,7 @@ function drawCanister(ctx: CanvasRenderingContext2D, state: GameState): void {
 }
 
 function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const cloud = state.cloud;
+  const cloud = state.resolution?.cloud;
   if (!cloud) return;
   const age = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
   const { center, radius } = cloud;
@@ -678,7 +680,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
 }
 
 function drawSweep(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const coverage = state.coverage;
+  const coverage = state.resolution?.coverage;
   if (!coverage || (state.phase !== 'reveal' && state.phase !== 'result')) return;
   const t = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal;
   const p = easeOutCubic((t - TIMING.sweepStart) / TIMING.sweepLength);
@@ -711,63 +713,25 @@ function drawLineEnd(ctx: CanvasRenderingContext2D, line: SightLine, fade: numbe
   ctx.fill();
 }
 
-/** Where each squad member stands while waiting in cover: [distance behind the line, sideways offset]. */
-const FORMATION: ReadonlyArray<readonly [number, number]> = [
-  [22, -13],
-  [22, 13],
-  [48, -26],
-  [48, 0],
-  [48, 26],
-];
-
-function drawSquad(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const { a, b } = state.level.crossing;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const nx = -uy;
-  const ny = ux;
-
-  const running = state.phase === 'reveal' || state.phase === 'result';
-  const t = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
-
-  for (let i = 0; i < SQUAD_SIZE; i++) {
-    const runner = state.runners[i];
-    const [back, side] = FORMATION[i];
-    let along = -back;
-    let lane = side;
-    let alpha = 1;
-    let spotted = false;
-    if (running && runner) {
-      const local = (t - TIMING.runStart - runner.delay) / TIMING.runLength;
-      const progress = easeOutCubic(local);
-      const safe = runner.stopAt >= 1;
-      const target = safe ? len + back : runner.stopAt * len;
-      along = along + (target - along) * progress;
-      if (!safe) {
-        lane = side * (1 - progress) + runner.lane * progress;
-        if (local > 0.8) {
-          spotted = true;
-          alpha = Math.max(0.3, 1 - (local - 0.8) * 1.2);
-        }
-      }
-    }
-    let bob = running ? 0 : Math.sin(state.clock * 3 + i * 1.3) * 1.5;
-    if (running && runner && runner.stopAt >= 1) {
-      const arrived = t - TIMING.runStart - runner.delay - TIMING.runLength * 0.85;
-      if (arrived > 0) bob = -Math.abs(Math.sin(arrived * 9 + i)) * 7 * Math.max(0, 1 - arrived / 1.6);
-    }
-    const x = a.x + ux * along + nx * lane;
-    const y = a.y + uy * along + ny * lane + bob;
-
+function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: ReturnType<typeof squadPoses>, drawOut: boolean): void {
+  for (const [i, pose] of poses.entries()) {
+    if (pose.spotted !== drawOut) continue;
+    const { x, spotted, running, alpha, heading, exposure } = pose;
+    const y = pose.y + (state.resolution ? -pose.hop / 2 : Math.sin(state.clock * 3 + i * 1.3) * 1.5);
     ctx.save();
+    if (exposure) {
+      ctx.strokeStyle = COLOR.coral;
+      ctx.lineWidth = pose.sinceSpotted < 0.2 ? 5 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(exposure.from.x, exposure.from.y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
     ctx.globalAlpha = alpha;
     // The same runner as the 3D view, seen from straight above: navy pack, white shoulder pads, blue helmet with
     // a paler crown. Drawn in code so it stays sharp at any size. "Up" in local space is the way the runner faces.
     ctx.translate(x, y);
-    ctx.rotate(Math.atan2(uy, ux) + Math.PI / 2);
+    ctx.rotate(heading + Math.PI / 2);
     if (running && !spotted) ctx.rotate(Math.sin(state.clock * 22 + i) * 0.08);
     if (spotted) {
       // A coral mark under a runner who has been tagged out.
@@ -861,12 +825,15 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState): vo
   drawDangerFans(ctx, state, fanAlpha);
   drawScanBeams(ctx, state, state.phase === 'aim' || state.phase === 'intro' || state.phase === 'attract' ? 1 : 0);
   drawBlocks(ctx, state);
-  drawSquad(ctx, state);
+  const poses = squadPoses(state);
+  drawSquad(ctx, state, poses, false);
   drawSquadBeat(ctx, state);
   drawWatchers(ctx, state);
   drawThrower(ctx, state);
   drawSweep(ctx, state);
   drawCloud(ctx, state);
+  // Decorative wisps extend beyond the blocking radius. Keep exposed runners readable.
+  drawSquad(ctx, state, poses, true);
   drawAimGuide(ctx, state);
   drawLiveReadout(ctx, state);
   drawCanister(ctx, state);

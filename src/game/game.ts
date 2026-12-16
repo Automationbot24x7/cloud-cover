@@ -1,19 +1,16 @@
 import { computeThrow } from '../core/throw';
-import type { Coverage, Vec } from '../core/types';
-import { computeCoverage, sampleSegment } from '../core/vision';
+import { resolveRound } from '../core/resolution';
+import type { Vec } from '../core/types';
+import { computeCoverage, crossingSamples } from '../core/vision';
 import { chargeTone, sfx } from './audio';
 import { LEVELS, THROW, wallsOf, type Level } from './levels';
-import { PRO_MULTIPLIER, RUN_TIERS, dayKey, isProRound, todaysRun } from './run';
+import { RUN_TIERS, dayKey, isProRound, todaysRun } from './run';
 import { COLOR } from './render';
-import { CHARGE_SPEED, SQUAD_SIZE, TIMING, type GameState, type Grade, type Puff, type RoundResult, type Runner } from './state';
+import { CHARGE_SPEED, TIMING, type GameState, type Puff, type RoundResult } from './state';
 
 /** Shorter presses than this are taps, not throws. */
 export const TAP_SECONDS = 0.25;
 
-/** How many points along the crossing each watcher is tested against. */
-const SAMPLES = 24;
-/** Keep the test points off the cover walls at each end of the crossing. */
-const SAMPLE_INSET = 14;
 const FLIGHT_SPEED = 2300;
 
 export interface GameHooks {
@@ -45,29 +42,6 @@ function mulberry(seed: number): () => number {
   };
 }
 
-function samplesFor(level: Level): Vec[] {
-  const { a, b } = level.crossing;
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-  const k = SAMPLE_INSET / len;
-  const start = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
-  const end = { x: b.x - (b.x - a.x) * k, y: b.y - (b.y - a.y) * k };
-  return sampleSegment(start, end, SAMPLES);
-}
-
-function gradeFor(ratio: number): Grade {
-  if (ratio >= 0.97) return 3;
-  if (ratio >= 0.7) return 2;
-  if (ratio >= 0.35) return 1;
-  return 0;
-}
-
-export const GRADE_LABEL: Record<Grade, string> = {
-  0: 'EXPOSED',
-  1: 'THIN COVER',
-  2: 'COVERED',
-  3: 'PERFECT COVER',
-};
-
 /** The puffs that make up one cloud: a dense core, a ring of billows and a few stray wisps. */
 function makePuffs(radius: number, seed: number): Puff[] {
   const rand = mulberry(seed);
@@ -92,25 +66,6 @@ function makePuffs(radius: number, seed: number): Puff[] {
     puff(Math.cos(a) * d, Math.sin(a) * d, radius * (0.2 + rand() * 0.1), 0.12 + rand() * 0.2, 1);
   }
   return puffs;
-}
-
-/** Decide where each runner ends up: safe across, or stopped at a point a watcher can still see. */
-function makeRunners(saved: number, coverage: Coverage, sampleCount: number): Runner[] {
-  const openAt: number[] = [];
-  coverage.lines.forEach((line, i) => {
-    if (line.state === 'open') openAt.push((i % sampleCount) / Math.max(1, sampleCount - 1));
-  });
-  const runners: Runner[] = [];
-  for (let i = 0; i < SQUAD_SIZE; i++) {
-    const safe = i < saved;
-    let stopAt = 1;
-    if (!safe) {
-      const pick = openAt.length ? openAt[Math.floor(((i - saved + 0.5) / (SQUAD_SIZE - saved)) * openAt.length)] : 0.5;
-      stopAt = 0.12 + pick * 0.76;
-    }
-    runners.push({ delay: i * 0.07, lane: (i - 2) * 9, stopAt });
-  }
-  return runners;
 }
 
 export interface Game {
@@ -172,11 +127,9 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     flightDuration: 0.4,
     bouncesHeard: 0,
     canister: { ...first.thrower },
-    cloud: null,
+    resolution: null,
     puffs: [],
-    coverage: null,
     blocksHeard: 0,
-    runners: [],
     results: [],
     score: 0,
     shownScore: 0,
@@ -189,7 +142,6 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   let timeAtThrow = 0;
   let lastTick = 0;
   let pressedAt = 0;
-  let pending: RoundResult | null = null;
   /** Sound cues already played this round, so each fires once. */
   let goPlayed = false;
   let spottedPlayed = 0;
@@ -221,7 +173,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.pro = isProRound(index, state.run.length);
     state.level = level;
     state.walls = wallsOf(level);
-    state.samples = samplesFor(level);
+    state.samples = crossingSamples(level);
     state.baseline = computeCoverage(level.watchers, state.samples, state.walls, []);
     const { a, b } = level.crossing;
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -237,10 +189,8 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.chargeDir = 1;
     state.live = null;
     state.thrown = null;
-    state.cloud = null;
-    state.coverage = null;
+    state.resolution = null;
     state.puffs = [];
-    state.runners = [];
     state.bouncesHeard = 0;
     state.blocksHeard = 0;
     goPlayed = false;
@@ -273,30 +223,8 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     const thrown = state.thrown;
     if (!thrown) return;
     const level = state.level;
-    state.cloud = { center: thrown.landing, radius: level.cloudRadius };
+    state.resolution = resolveRound(level, state.walls, thrown, timeAtThrow, state.pro);
     state.puffs = makePuffs(level.cloudRadius, state.roundIndex * 977 + Math.round(thrown.landing.x * 3 + thrown.landing.y));
-    const coverage = computeCoverage(level.watchers, state.samples, state.walls, [state.cloud]);
-    state.coverage = coverage;
-
-    const ratio = coverage.ratio;
-    const grade = gradeFor(ratio);
-    const basePoints = Math.round(ratio * 800);
-    const timeBonus = ratio >= 0.5 ? Math.round(200 * Math.max(0, timeAtThrow) / level.seconds) : 0;
-    const styleBonus = ratio >= 0.7 ? thrown.bounces * 75 : 0;
-    const saved = grade === 3 ? SQUAD_SIZE : Math.round(SQUAD_SIZE * ratio);
-    pending = {
-      levelId: level.id,
-      ratio,
-      grade,
-      points: Math.round((basePoints + timeBonus + styleBonus) * (state.pro ? PRO_MULTIPLIER : 1)),
-      pro: state.pro,
-      basePoints,
-      timeBonus,
-      styleBonus,
-      saved,
-      bounces: thrown.bounces,
-    };
-    state.runners = makeRunners(saved, coverage, state.samples.length);
 
     sfx.bloom();
     state.shake = 9;
@@ -458,47 +386,40 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
       }
 
       case 'reveal': {
-        const coverage = state.coverage;
-        if (coverage) {
-          const sweep = (state.phaseTime - TIMING.sweepStart) / TIMING.sweepLength;
-          const due = Math.floor(Math.max(0, Math.min(1, sweep)) * Math.min(6, coverage.cloud));
-          while (state.blocksHeard < due) {
-            sfx.block(state.blocksHeard);
-            state.blocksHeard += 1;
-          }
+        if (!state.resolution) break;
+        const { coverage, runners, result, cloud } = state.resolution;
+        const sweep = (state.phaseTime - TIMING.sweepStart) / TIMING.sweepLength;
+        const due = Math.floor(Math.max(0, Math.min(1, sweep)) * Math.min(6, coverage.cloud));
+        while (state.blocksHeard < due) {
+          sfx.block(state.blocksHeard);
+          state.blocksHeard += 1;
         }
         if (!goPlayed && state.phaseTime >= TIMING.runStart - 0.35) {
           goPlayed = true;
           sfx.go();
         }
         // A sting for each runner the moment a watcher spots them (same timing the renderers use).
-        const spottedNow = state.runners.filter(
-          (r) => r.stopAt < 1 && (state.phaseTime - TIMING.runStart - r.delay) / TIMING.runLength > 0.8,
-        ).length;
-        if (spottedNow > spottedPlayed) {
-          spottedPlayed = spottedNow;
+        const finished = runners.filter(r => state.phaseTime >= r.eventAt);
+        const spottedNow = finished.filter(r => r.exposure).length;
+        while (spottedPlayed < spottedNow) {
+          spottedPlayed++;
           sfx.spotted();
         }
-        // A rising chime for each runner who makes it across (the moment squadPoses marks them arrived).
-        const safeNow = state.runners.filter(
-          (r) => r.stopAt >= 1 && (state.phaseTime - TIMING.runStart - r.delay) / TIMING.runLength > 0.7,
-        ).length;
+        const safeNow = finished.length - spottedNow;
         while (safePlayed < safeNow) {
           sfx.safe(safePlayed);
-          safePlayed += 1;
+          safePlayed++;
         }
-        if (state.phaseTime >= TIMING.reveal && pending) {
-          const result = pending;
-          pending = null;
+        if (state.phaseTime >= TIMING.reveal) {
           state.results.push(result);
           state.score += result.points;
           sfx.result(result.grade);
-          if (result.grade === 3 && state.cloud) {
+          if (result.grade === 3) {
             // Perfect cover: make it feel like one.
             state.flash = 0.55;
             state.shake = 12;
-            const c = state.cloud.center;
-            state.rings.push({ x: c.x, y: c.y, life: 0.8, max: 0.8, from: state.cloud.radius, to: state.cloud.radius * 3.2, color: COLOR.mint });
+            const c = cloud.center;
+            state.rings.push({ x: c.x, y: c.y, life: 0.8, max: 0.8, from: cloud.radius, to: cloud.radius * 3.2, color: COLOR.mint });
             burst(c, 46, 620, COLOR.mint, 4.5);
             const { b } = state.level.crossing;
             burst(b, 30, 380, COLOR.cyan, 3.5);
@@ -539,7 +460,6 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.shownScore = 0;
     state.particles = [];
     state.rings = [];
-    pending = null;
     state.run = newRun(options);
     loadRound(0);
     setPhase('intro');
@@ -552,7 +472,6 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.score = 0;
     state.shownScore = 0;
     state.aimed = false;
-    pending = null;
     chargeTone.stop();
     state.run = newRun(options);
     loadRound(0);

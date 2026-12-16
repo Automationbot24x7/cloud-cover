@@ -22,6 +22,22 @@ export function sampleSegment(a: Vec, b: Vec, count: number): Vec[] {
   return points;
 }
 
+/** Points along the crossing that the watchers are tested against (same as the game uses). */
+export const CHECK_SAMPLES = 24;
+const INSET = 14;
+
+/** The test points of a level's crossing, matching the game's own sampling. */
+export function crossingSamples(level: { crossing: Segment }): Vec[] {
+  const { a, b } = level.crossing;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const k = INSET / len;
+  return sampleSegment(
+    { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k },
+    { x: b.x - (b.x - a.x) * k, y: b.y - (b.y - a.y) * k },
+    CHECK_SAMPLES,
+  );
+}
+
 /**
  * Compute a sight line from `from` to `to`, checking walls and clouds.
  * Returns the state ('wall', 'cloud', 'open') and the nearest obstruction point.

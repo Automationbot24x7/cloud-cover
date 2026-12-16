@@ -24,7 +24,8 @@ import skyUrl from '../assets/sky.jpg';
 import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
 import { raycast, segmentCircleEntry } from '../core/geom';
-import type { Cloud, Segment, Vec } from '../core/types';
+import { gradeFor } from '../core/resolution';
+import type { Cloud, Segment, SightLine, Vec } from '../core/types';
 import { ARENA, type Level } from './levels';
 import { squadPoses } from './squad';
 import { LIVE_READOUT_ROUNDS, TIMING, type GameState } from './state';
@@ -260,7 +261,7 @@ export function visibilityFan(
  * with a few rays between neighbours so wall and cloud edges stay smooth. A sliver that slips between two blocked
  * samples is cut short, so a beam can only reach the lane where a scored sight line is open.
  */
-export function sampleFan(origin: Vec, samples: Vec[], walls: Segment[], clouds: Cloud[], maxDistance: number, sub = 3): Vec[] {
+export function sampleFan(origin: Vec, samples: Vec[], walls: Segment[], clouds: Cloud[], maxDistance: number, sub = 3, scored?: SightLine[]): Vec[] {
   const cast = (target: Vec): { dir: Vec; d: number; reach: number } => {
     const dx = target.x - origin.x;
     const dy = target.y - origin.y;
@@ -275,19 +276,29 @@ export function sampleFan(origin: Vec, samples: Vec[], walls: Segment[], clouds:
     }
     return { dir, d, reach };
   };
-  const main = samples.map(cast);
+  // Scored rays stop exactly at the resolved obstruction. Only decorative rays need a new cast.
+  const main = samples.map((sample, i) => {
+    const line = scored?.[i];
+    if (!line) return cast(sample);
+    const reach = Math.hypot(sample.x - origin.x, sample.y - origin.y) || 1;
+    const dir = { x: (sample.x - origin.x) / reach, y: (sample.y - origin.y) / reach };
+    return { dir, reach, d: Math.hypot(line.end.x - origin.x, line.end.y - origin.y) };
+  });
   const points: Vec[] = [];
   main.forEach((m, i) => {
-    points.push({ x: origin.x + m.dir.x * m.d, y: origin.y + m.dir.y * m.d });
+    points.push(scored?.[i].end ?? { x: origin.x + m.dir.x * m.d, y: origin.y + m.dir.y * m.d });
     const next = main[i + 1];
     if (!next) return;
-    const eitherOpen = m.d >= m.reach - 1e-3 || next.d >= next.reach - 1e-3;
+    const eitherOpen = scored
+      ? scored[i].state === 'open' || scored[i + 1].state === 'open'
+      : m.d >= m.reach - 1e-3 || next.d >= next.reach - 1e-3;
     // How far along its own sight line each blocked neighbour got; an in-between ray may go no further than that.
     const cap = Math.max(m.d / m.reach, next.d / next.reach);
     for (let k = 1; k <= sub; k++) {
       const t = k / (sub + 1);
       const c = cast({ x: samples[i].x + (samples[i + 1].x - samples[i].x) * t, y: samples[i].y + (samples[i + 1].y - samples[i].y) * t });
-      const d = eitherOpen ? c.d : Math.min(c.d, cap * c.reach);
+      const limit = scored ? Math.min(c.d, c.reach) : c.d;
+      const d = eitherOpen ? limit : Math.min(limit, cap * c.reach);
       points.push({ x: origin.x + c.dir.x * d, y: origin.y + c.dir.y * d });
     }
   });
@@ -1061,7 +1072,6 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     canvas.parentElement?.appendChild(d);
     return d;
   });
-  const spottedAt: number[] = [-1, -1, -1, -1, -1];
   // Power ring around the thrower while charging.
   const powerRing = new THREE.Mesh(
     new THREE.RingGeometry(46, 54, 64, 1, 0, 0.01),
@@ -1130,12 +1140,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   /** The clouds that block light right now: the real cloud, or the marker preview while charging. */
   function activeClouds(state: GameState): Cloud[] {
-    if (state.cloud) {
-      const age = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
-      const grow = clamp01(easeOutBack(age / TIMING.bloom));
-      return [{ center: state.cloud.center, radius: state.cloud.radius * grow }];
-    }
-    if (state.phase === 'aim' && state.charging) return [{ center: state.marker, radius: state.level.cloudRadius }];
+    if (state.resolution) return [state.resolution.cloud];
+    if (state.phase === 'aim' && state.charging && state.live) return [{ center: state.marker, radius: state.level.cloudRadius }];
     return [];
   }
 
@@ -1151,27 +1157,13 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       // No margin and no light on the safe pads, so a beam on the lane always means a sight line that counts.
       // Dim spill: the same cone, out to the walls.
       const reach = Math.max(Math.hypot(a.x - w.x, a.y - w.y), Math.hypot(b.x - w.x, b.y - w.y)) + 160;
+      const coverage = state.resolution?.coverage ?? state.live ?? state.baseline;
+      const count = state.samples.length;
+      const scored = coverage.lines.slice(i * count, (i + 1) * count);
       const spillPts = sampleFan(w, state.samples, state.walls, clouds, reach, 2);
       setFan(rig.spill, w, spillPts, 0.4, false, 0);
-      // Bright fan: only what the watcher can see of the crossing, stopping just past the lane,
-      // so lit = dangerous and nothing else glows.
-      const raw = sampleFan(w, state.samples, state.walls, clouds, 1900, 3);
-      const pts = raw.map((q) => {
-        const dx = q.x - w.x;
-        const dy = q.y - w.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const ux = dx / d;
-        const uy = dy / d;
-        // Distance along this ray to the crossing line, if it crosses it ahead of the watcher.
-        const ex = b.x - a.x;
-        const ey = b.y - a.y;
-        const den = ux * ey - uy * ex;
-        if (Math.abs(den) < 1e-6) return q;
-        const t = ((a.x - w.x) * ey - (a.y - w.y) * ex) / den;
-        if (t <= 0) return q;
-        const stop = Math.min(d, t + 34);
-        return { x: w.x + ux * stop, y: w.y + uy * stop };
-      });
+      // The bright rays end at the same scored points as the flat view and board.
+      const pts = sampleFan(w, state.samples, state.walls, clouds, 1900, 3, scored);
       setFan(rig.floor, w, pts, 0.6, false);
       setFan(rig.beam, w, pts, EYE_HEIGHT, true);
       rig.spill.visible = showBeams;
@@ -1278,7 +1270,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         tag.hidden = false;
         tag.style.left = `${edge.x + 10}px`;
         tag.style.top = `${edge.y - 28}px`;
-        tag.dataset.grade = pct >= 97 ? '3' : pct >= 70 ? '2' : pct >= 35 ? '1' : '0';
+        tag.dataset.grade = String(gradeFor(state.live.ratio));
         tag.innerHTML = `<b>${pct}%</b><span>HIDDEN</span>`;
       } else {
         tag.hidden = true;
@@ -1342,7 +1334,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   }
 
   function updateSmoke(state: GameState): void {
-    const cloud = state.cloud;
+    const cloud = state.resolution?.cloud;
     ensureSmoke(state.puffs.length * SMOKE_LAYERS);
     ensurePuffMeshes(state.puffs.length * 3);
     smokeSprites.forEach((s) => (s.visible = false));
@@ -1424,7 +1416,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   function updateRunners(state: GameState): void {
     const poses = squadPoses(state, 1.75);
-    const cloud = state.cloud;
+    const cloud = state.resolution?.cloud;
     poses.forEach((p, i) => {
       // Inside the cloud: draw faint, so "hidden" reads as hidden while the player can still count heads.
       const hidden = !!cloud && Math.hypot(p.x - cloud.center.x, p.y - cloud.center.y) < cloud.radius * 0.95;
@@ -1432,28 +1424,16 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const bolt = boltLines[i];
       line.visible = false;
       bolt.visible = false;
-      const running = state.phase === 'reveal' || state.phase === 'result';
-      if (!running || !p.spotted) spottedAt[i] = -1;
-      else if (spottedAt[i] < 0) spottedAt[i] = state.clock;
-      const since = spottedAt[i] < 0 ? -1 : state.clock - spottedAt[i];
-      if (p.spotted && running) {
-        const clouds = cloud ? [cloud] : [];
-        const seer = state.level.watchers.find((w) => {
-          const d = Math.hypot(p.x - w.x, p.y - w.y) || 1;
-          const dir = { x: (p.x - w.x) / d, y: (p.y - w.y) / d };
-          if (raycast(w, dir, d - 1, state.walls)) return false;
-          return !clouds.some((c) => segmentCircleEntry(w, p, c.center, c.radius));
-        });
-        if (seer) {
-          // The bolt flashes for a fifth of a second; a thin red line then stays so the player can read who saw whom.
-          setLine(line, [seer, p], EYE_HEIGHT * 0.6);
-          (line.material as LineMaterial).opacity = since < 0.2 ? 0 : 0.35 + 0.2 * Math.sin(state.clock * 10);
-          if (since >= 0 && since < 0.2) {
-            setLine(bolt, [seer, p], EYE_HEIGHT * 0.6);
-            const k = since / 0.2;
-            (bolt.material as LineMaterial).linewidth = 14 - 9 * k;
-            (bolt.material as LineMaterial).opacity = 1 - k * k;
-          }
+      const since = p.sinceSpotted;
+      if (p.exposure) {
+        const seer = p.exposure.from;
+        setLine(line, [seer, p], EYE_HEIGHT * 0.6);
+        (line.material as LineMaterial).opacity = since < 0.2 ? 0 : 0.35 + 0.2 * Math.sin(state.clock * 10);
+        if (since < 0.2) {
+          setLine(bolt, [seer, p], EYE_HEIGHT * 0.6);
+          const k = since / 0.2;
+          (bolt.material as LineMaterial).linewidth = 14 - 9 * k;
+          (bolt.material as LineMaterial).opacity = 1 - k * k;
         }
       }
       const r = runners[i];

@@ -1,3 +1,6 @@
+import { registerServiceWorker } from './pwa';
+import { gradeFor, GRADE_LABEL } from './core/resolution';
+import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
@@ -161,27 +164,25 @@ function paintLive(): void {
     ? 'MAP OF THE DAY'
     : view.roundTotal > 0 && view.roundIndex !== null ? `ROUND ${view.roundIndex + 1} OF ${view.roundTotal}` : 'LIVE RUN';
   liveMap.textContent = level?.title ?? '';
-  liveStatus.textContent = view.status === 'aiming' ? 'AIMING' : view.status === 'flying' ? 'IN FLIGHT' :
+  liveStatus.textContent = view.status === 'aiming' ? 'AIMING' : view.status === 'flying' ? (view.cloud ? 'CROSSING' : 'IN FLIGHT') :
     view.status === 'result' ? 'ROUND RESULT' : 'RUN COMPLETE';
   liveTotal.textContent = view.totalScore.toLocaleString('en-US');
   (liveTotal.parentElement as HTMLElement).hidden = false;
 
-  const showPercent = view.status === 'aiming' && view.charging && view.ratio !== null;
+  const showPercent = (view.roundIndex ?? 0) < LIVE_READOUT_ROUNDS && view.status === 'aiming' && view.charging && view.ratio !== null;
   liveHidden.hidden = !showPercent;
   if (showPercent && view.ratio !== null) {
     livePercent.textContent = `${Math.round(view.ratio * 100)}%`;
-    const grade = view.ratio >= 0.97 ? 3 : view.ratio >= 0.7 ? 2 : view.ratio >= 0.35 ? 1 : 0;
-    livePercent.dataset.grade = String(grade);
+    livePercent.dataset.grade = String(gradeFor(view.ratio));
   }
 
   const result = view.lastResult;
   const showResult = (view.status === 'result' || view.status === 'summary') && result !== null;
   liveResult.hidden = !showResult;
   if (showResult && result) {
-    const grades = ['EXPOSED', 'THIN COVER', 'COVERED', 'PERFECT COVER'];
-    resultGrade.textContent = grades[result.grade];
+    resultGrade.textContent = GRADE_LABEL[result.grade];
     resultGrade.dataset.grade = String(result.grade);
-    resultSafe.textContent = `${result.saved}/5 SAFE`;
+    resultSafe.textContent = `${result.saved}/${SQUAD_SIZE} SAFE`;
     resultPoints.textContent = `+${result.points.toLocaleString('en-US')} POINTS`;
   }
   liveSummary.hidden = view.status !== 'summary';
@@ -229,3 +230,4 @@ paintScores();
 onLive(receiveLive);
 onLiveSnapshot(receiveSnapshot);
 requestLiveSnapshot();
+registerServiceWorker();

@@ -1,3 +1,5 @@
+import { padPosition, type Runner } from '../core/resolution';
+import type { Segment, SightLine } from '../core/types';
 import { SQUAD_SIZE, TIMING, type GameState } from './state';
 
 /** Where one squad member is this frame, in world units. */
@@ -7,6 +9,8 @@ export interface SquadPose {
   /** Heading in radians (0 = +x), the direction the runner faces. */
   heading: number;
   spotted: boolean;
+  exposure: SightLine | null;
+  sinceSpotted: number;
   alpha: number;
   /** Height of a celebration hop, world units (0 when standing). */
   hop: number;
@@ -15,75 +19,36 @@ export interface SquadPose {
   arrived: boolean;
 }
 
-/** Where each squad member stands while waiting in cover: [distance behind the line, sideways offset]. */
-const FORMATION: ReadonlyArray<readonly [number, number]> = [
-  [22, -13],
-  [22, 13],
-  [48, -26],
-  [48, 0],
-  [48, 26],
-];
-
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
 
 /** Positions of the five squad members for the current frame (same timing as the 2D renderer). */
 export function squadPoses(state: GameState, spread = 1): SquadPose[] {
-  const { a, b } = state.level.crossing;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  const nx = -uy;
-  const ny = ux;
-  const heading = Math.atan2(uy, ux);
+  const elapsed = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
+  return posesAt(state.level.crossing, state.resolution?.runners, elapsed, spread);
+}
 
-  const running = state.phase === 'reveal' || state.phase === 'result';
-  const t = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
-  const poses: SquadPose[] = [];
-
-  for (let i = 0; i < SQUAD_SIZE; i++) {
-    const runner = state.runners[i];
-    const [back0, side0] = FORMATION[i];
-    const back = back0 * spread;
-    const side = side0 * spread;
-    let along = -back;
-    let lane = side;
-    let alpha = 1;
-    let spotted = false;
-    let moving = false;
-    let hop = 0;
-    let arrivedFlag = false;
-    if (running && runner) {
-      const local = (t - TIMING.runStart - runner.delay) / TIMING.runLength;
-      moving = local > 0 && local < 1;
-      const progress = easeOutCubic(local);
-      const safe = runner.stopAt >= 1;
-      const target = safe ? len + back : runner.stopAt * len;
-      along = along + (target - along) * progress;
-      if (!safe) {
-        lane = side * (1 - progress) + runner.lane * spread * progress;
-        if (local > 0.8) {
-          spotted = true;
-          alpha = Math.max(0.35, 1 - (local - 0.8) * 1.2);
-        }
-      } else {
-        const arrived = t - TIMING.runStart - runner.delay - TIMING.runLength * 0.85;
-        if (arrived > 0) hop = Math.abs(Math.sin(arrived * 9 + i)) * 14 * Math.max(0, 1 - arrived / 1.6);
-        arrivedFlag = arrived > -TIMING.runLength * 0.15;
-      }
-    }
-    poses.push({
-      x: a.x + ux * along + nx * lane,
-      y: a.y + uy * along + ny * lane,
-      heading,
-      spotted,
-      alpha,
-      hop,
-      running: moving,
-      arrived: arrivedFlag,
-    });
-  }
-  return poses;
+export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapsed: number, spread = 1): SquadPose[] {
+  const { a, b } = crossing;
+  const heading = Math.atan2(b.y - a.y, b.x - a.x);
+  return Array.from({ length: SQUAD_SIZE }, (_, i) => {
+    const start = padPosition(crossing, i, false, spread);
+    const runner = runners?.[i];
+    const done = !!runner && elapsed >= runner.eventAt;
+    const exposure = done ? runner.exposure : null;
+    const progress = runner ? easeOutCubic((elapsed - runner.start) / (runner.eventAt - runner.start)) : 0;
+    const target = runner?.position ?? start;
+    const sinceSpotted = done && exposure ? elapsed - runner.eventAt : -1;
+    const hopTime = done && !exposure ? elapsed - runner.eventAt - TIMING.runLength * 0.15 : 0;
+    return {
+      x: done ? target.x : start.x + (target.x - start.x) * progress,
+      y: done ? target.y : start.y + (target.y - start.y) * progress,
+      heading, exposure, sinceSpotted,
+      spotted: !!exposure,
+      alpha: exposure ? Math.max(0.35, 1 - sinceSpotted * 1.2) : 1,
+      hop: hopTime > 0 ? Math.abs(Math.sin(hopTime * 9 + i)) * 14 * Math.max(0, 1 - hopTime / 1.6) : 0,
+      running: progress > 0 && !done,
+      arrived: done && !exposure,
+    };
+  });
 }

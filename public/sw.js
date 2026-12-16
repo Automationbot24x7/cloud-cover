@@ -1,37 +1,13 @@
 // Fetch pages and manifests network-first with an offline fallback; cache other assets first.
-const CACHE = 'cloudcover-v2';
-const SHELL = ['./', './index.html', './board.html', './manifest.webmanifest', './icon.svg'];
-
-/** Cache the built pages' local assets before the first offline visit. */
-async function cacheAssets(cache) {
-  const scope = self.registration.scope;
-  const assets = new Set();
-  for (const page of ['./index.html', './board.html']) {
-    const response = await cache.match(page);
-    const html = await response.text();
-    for (const match of html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/gi)) {
-      const url = new URL(match[1], new URL(page, scope));
-      if (url.href.startsWith(scope)) assets.add(url.href);
-    }
-  }
-  await cache.addAll([...assets]);
-  const fonts = new Set();
-  for (const url of assets) {
-    if (!new URL(url).pathname.endsWith('.css')) continue;
-    const response = await cache.match(url);
-    const css = await response.text();
-    for (const match of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)) {
-      const asset = new URL(match[1].trim(), url);
-      if (asset.href.startsWith(scope)) fonts.add(asset.href);
-    }
-  }
-  await cache.addAll([...fonts]);
-}
+// Vite fills both values after writing the complete production build.
+const CACHE = 'cloudcover-__BUILD_VERSION__';
+const ASSETS = /* PRECACHE */ [];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then(async (cache) => {
-    await cache.addAll(SHELL);
-    await cacheAssets(cache);
+    if (!ASSETS.length) throw new Error('Missing precache list');
+    const requests = ASSETS.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' }));
+    await cache.addAll(requests);
     await self.skipWaiting();
   }));
 });
