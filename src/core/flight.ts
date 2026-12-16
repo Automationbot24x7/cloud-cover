@@ -2,7 +2,9 @@ import { distance, dot, lerp, normalize, sub } from './geom';
 import type { ThrowResult, Vec } from './types';
 
 export const EDGE_SECONDS = 0.15;
-const CONTACT_SECONDS = 0.046;
+// Longer than the largest simulation step (50 ms). Even a slow frame
+// must show compression and play the knock before a terminal bloom.
+const CONTACT_SECONDS = 0.056;
 const MIN_TRAVEL = 0.036;
 
 export interface Impact {
@@ -37,7 +39,7 @@ export function makeFlight(shot: ThrowResult): Flight {
   const legs: Leg[] = [];
   const impacts: Impact[] = [];
   const count = shot.path.length - 1;
-  const moving = Math.max(0.24, shot.length / 2390, count * MIN_TRAVEL);
+  const moving = Math.max(0.24, shot.length / 2490, count * MIN_TRAVEL);
   const extra = moving - count * MIN_TRAVEL;
   let time = 0;
   let walked = 0;

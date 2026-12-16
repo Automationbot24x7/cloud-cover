@@ -7,6 +7,7 @@ import { initialLiveView, reduceLive } from '../src/game/live';
 import { spectatorPoses } from '../src/game/spectator';
 import { squadPoses } from '../src/game/squad';
 import { TIMING } from '../src/game/state';
+import { showBanks } from '../src/game/tally';
 
 vi.hoisted(() => vi.stubGlobal('Image', class {}));
 afterEach(() => { vi.restoreAllMocks(); });
@@ -37,7 +38,7 @@ it('keeps power on the return when steering opens a much longer route', () => {
   expect(Math.abs(g.state.charge - before)).toBeLessThan(17);
 });
 
-it.each([30, 60, 120])('plays every visible impact once at %i fps, including the terminal fifth', fps => {
+it.each([20, 30, 60, 120])('plays every visible impact once at %i fps, including the terminal fifth', fps => {
   const bounce = vi.spyOn(sfx, 'bounce');
   const bloom = vi.spyOn(sfx, 'bloom');
   for (const [angle, banks] of [[13, 0], [5, 1], [3, 2], [175, 3], [192, 4], [24, 5], [39.3, 5]]) {
@@ -61,9 +62,13 @@ it.each([30, 60, 120])('plays every visible impact once at %i fps, including the
     expect(f.duration).toBeLessThanOrEqual(1.41);
     bounce.mockClear();
     bloom.mockClear();
+    const label = { hidden: true, textContent: '' } as HTMLElement;
     for (let frame = 0; frame < fps * 2 && s.phase === 'flight'; frame++) {
       const before = s.bouncesHeard;
       g.update(1 / fps);
+      showBanks(label, f, s.phaseTime + (s.resolution ? f.duration : 0));
+      expect(label.hidden).toBe(s.bouncesHeard === 0);
+      if (!label.hidden) expect(parseInt(label.textContent!, 10)).toBe(s.bouncesHeard);
       expect(bounce).toHaveBeenCalledTimes(s.bouncesHeard);
       if (s.bouncesHeard === before) continue;
       expect(s.bouncesHeard).toBe(before + 1);
@@ -83,6 +88,7 @@ it.each([30, 60, 120])('plays every visible impact once at %i fps, including the
     expect(s.canister).toEqual(s.marker);
     expect(s.resolution?.cloud.center).toEqual(s.marker);
     expect(s.thrown).toBe(prediction);
+    expect(s.resolution?.result.bounces).toBe(banks);
     for (const leg of f.legs) {
       const mid = (leg.start + leg.end) / 2;
       expect(flightPose(f, mid).hop).toBeCloseTo(leg.peak);
@@ -118,6 +124,7 @@ it.each([16, 10, 90])('resolves five distinct beats at %i degrees on both screen
     board = reduceLive(board, { type: 'frame', elapsed: s.phaseTime });
     expect(spectatorPoses(s.level, board, 90000)).toEqual(squadPoses(s));
     expect(squadPoses(s)[i]).toMatchObject({ ...runner.position, spotted: !!runner.exposure, arrived: !runner.exposure });
+    expect(squadPoses(s).filter(p => p.outLabel)).toHaveLength(runner.exposure ? 1 : 0);
     expect(runner.exposure ? spotted : safe).toHaveBeenLastCalledWith(i);
     expect(safe.mock.calls.length + spotted.mock.calls.length).toBe(i + 1);
   }

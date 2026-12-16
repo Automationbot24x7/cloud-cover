@@ -1,6 +1,7 @@
 import { registerServiceWorker } from './pwa';
 import { gradeFor, GRADE_LABEL } from './core/resolution';
-import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
+import { LIVE_READOUT_ROUNDS, SQUAD_SIZE, TIMING } from './game/state';
+import { showBanks, showTally } from './game/tally';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
@@ -36,6 +37,10 @@ const liveMap = document.getElementById('live-map') as HTMLElement;
 const liveStatus = document.getElementById('live-status') as HTMLElement;
 const liveTotal = document.getElementById('live-total') as HTMLElement;
 const liveHidden = document.getElementById('live-hidden') as HTMLElement;
+const liveTally = document.getElementById('live-tally') as HTMLElement;
+const banks = document.getElementById('live-banks') as HTMLElement;
+const helmets = liveTally.querySelector('.tally-icons')!.children;
+const tallyLabel = liveTally.querySelector<HTMLElement>('.tally-label')!;
 const livePercent = document.getElementById('live-percent') as HTMLElement;
 const liveResult = document.getElementById('live-result') as HTMLElement;
 const resultGrade = document.getElementById('result-grade') as HTMLElement;
@@ -117,6 +122,8 @@ function showAttract(): void {
   // No score panel while nobody is playing: "TOTAL SCORE 0" beside "WAITING" reads as broken.
   (liveTotal.parentElement as HTMLElement).hidden = true;
   liveHidden.hidden = true;
+  banks.hidden = true;
+  liveTally.hidden = true;
   liveResult.hidden = true;
   liveSummary.hidden = true;
   paintAttract();
@@ -135,7 +142,13 @@ function drawLive(clock: number): void {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     return;
   }
-  drawSpectator(ctx, level, view, clock / 1000);
+  const poses = drawSpectator(ctx, level, view, clock / 1000);
+  showBanks(banks, view.status === 'flying' ? view.flight : null,
+    (view.elapsed ?? 0) + (view.cloud ? view.flight?.duration ?? 0 : 0));
+  if (view.status === 'flying' && view.resolution && (view.elapsed ?? 0) >= TIMING.runStart - 0.2) {
+    liveTally.hidden = false;
+    showTally(liveTally, helmets, tallyLabel, poses, view.resolution.result.bounces);
+  }
   animationFrame = window.requestAnimationFrame(drawLive);
 }
 
@@ -158,6 +171,7 @@ function scheduleExpiry(): void {
 
 /** Displays the current live view and its result or charge details. */
 function paintLive(): void {
+  liveTally.hidden = true;
   const level = LEVELS.find((candidate) => candidate.id === view.levelId);
   attractCard.hidden = true;
   liveRound.textContent = view.roundTotal > 0 && view.roundIndex === view.roundTotal - 1

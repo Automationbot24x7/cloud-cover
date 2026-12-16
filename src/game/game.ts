@@ -285,7 +285,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     buffered = false;
     state.touch = null;
     if (state.phase !== 'aim' || !state.charging) return;
-    if (now - pressedAt < TAP_SECONDS || !state.charged) {
+    if (now < pressedAt + TAP_SECONDS || !state.charged) {
       cancel();
       hooks.onTap?.();
       return;
@@ -301,6 +301,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.live = null;
     chargeTone.stop();
     state.thrown = shot;
+    state.marker = shot.landing;
     state.flight = makeFlight(shot);
     state.flightDuration = state.flight.duration;
     state.bouncesHeard = 0;

@@ -2,6 +2,7 @@
 // Vite fills both values after writing the complete production build.
 const CACHE = 'cloudcover-__BUILD_VERSION__';
 const ASSETS = /* PRECACHE */ [];
+const bundled = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then(async (cache) => {
@@ -58,7 +59,10 @@ self.addEventListener('fetch', (event) => {
         throw error;
       }
     }
-    const cached = await cache.match(request);
+    // Module, font and stylesheet requests may send Origin even though
+    // cache.addAll did not. Hosts serving Vary: Origin would miss offline.
+    // Only the exact static URLs in this build have one fixed representation.
+    const cached = await cache.match(request, { ignoreVary: bundled.has(request.url) });
     if (cached) return cached;
     const response = await fetch(request);
     if (response.ok) {

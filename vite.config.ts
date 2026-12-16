@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 // Relative base so the same build runs from GitHub Pages, a USB stick or file server at a booth.
 export default defineConfig({
   base: './',
+  // Keep bundled font URLs inside the project when dependencies are linked.
+  resolve: { preserveSymlinks: true },
   plugins: [{
     name: 'precache-built-game',
     apply: 'build',

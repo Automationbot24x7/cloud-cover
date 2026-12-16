@@ -4,6 +4,7 @@ import { GRADE_LABEL } from '../core/resolution';
 import { THROW, WORLD, type Level } from './levels';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
+import { showBanks, showTally } from './tally';
 import { SQUAD_SIZE, TIMING, type GameState, type Grade, type RoundResult } from './state';
 import { loadToday, saveScore } from './store';
 
@@ -81,6 +82,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   const idleFill = el<HTMLDivElement>('idle-fill');
   const entryIdleFill = el<HTMLDivElement>('entry-idle-fill');
   const timeUp = el<HTMLDivElement>('timeup');
+  const tally = el('tally');
+  const banks = el('banks');
+  const icons = el('tally-icons').children;
+  const tallyLabel = el('tally-label');
 
   let tag = '';
   let finalScore = 0;
@@ -170,28 +175,16 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     frame(state) {
       score.textContent = Math.round(state.shownScore).toLocaleString('en-US');
       if (state.charging || state.phase !== 'aim') el('hold-hint').hidden = true;
+      const flying = state.phase === 'flight';
+      showBanks(banks, flying || state.phase === 'reveal' ? state.flight : null,
+        state.phaseTime + (flying ? 0 : state.flightDuration));
       // Squad tally: one icon per runner, filled safe or spotted as each one finishes.
-      const tally = el('tally');
       const running = (state.phase === 'reveal' && state.phaseTime >= TIMING.runStart - 0.2) || state.phase === 'result';
       tally.hidden = !running;
       if (running) {
         const finish = state.level.crossing.b;
         tally.style.left = finish.y < 700 ? '50%' : finish.x >= WORLD.w / 2 ? '24%' : '76%';
-        const poses = squadPoses(state);
-        const icons = el('tally-icons').children;
-        let safe = 0;
-        let done = 0;
-        poses.forEach((p, i) => {
-          const icon = icons[i] as HTMLElement | undefined;
-          if (!icon) return;
-          const stateName = p.spotted ? 'spotted' : p.arrived ? 'safe' : p.last ? 'last' : '';
-          if (icon.className !== stateName) icon.className = stateName;
-          if (p.arrived) safe++;
-          if (p.spotted || p.arrived) done++;
-        });
-        el('tally-label').textContent = done === 0 ? 'GO!' : `${safe}/${poses.length} SAFE`;
-        tally.dataset.rare = String(safe === SQUAD_SIZE && (state.thrown?.bounces ?? 0) >= 2);
-        tally.dataset.result = done < poses.length ? '' : safe === poses.length ? 'all' : safe === 0 ? 'none' : 'some';
+        showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
       crossingX = (state.level.crossing.a.x + state.level.crossing.b.x) / 2;
       // Pro round: a power bar joins the usual aim cues.

@@ -8,7 +8,7 @@ import type { LiveView } from './live';
 
 
 /** Draw a top-down spectator view of the current level and live run state. */
-export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view: LiveView, clock: number): void {
+export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view: LiveView, clock: number) {
   ctx.clearRect(0, 0, WORLD.w, WORLD.h);
   drawBackdrop(ctx, clock);
   drawCrossing(ctx, level, clock);
@@ -17,7 +17,8 @@ export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view:
   drawThrower(ctx, level.thrower);
   drawWatchers(ctx, level.watchers, clock);
   if (view.cloud) drawCloud(ctx, view.cloud.center, view.cloud.radius, clock);
-  drawSquad(ctx, level, view);
+  const poses = spectatorPoses(level, view, Date.now());
+  drawSquad(ctx, poses);
   if (view.status === 'flying' && view.flight) {
     drawFlight(ctx, view.flight, (view.elapsed ?? 0) + (view.cloud ? view.flight.duration : 0));
   } else if (view.status === 'aiming' && view.charging && view.marker) {
@@ -25,6 +26,7 @@ export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view:
   } else if (view.status === 'flying' && view.marker) {
     drawCanister(ctx, view.marker);
   }
+  return poses;
 }
 
 function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number): void {
@@ -204,8 +206,8 @@ export function spectatorPoses(level: Level, view: LiveView, now: number) {
   return posesAt(level.crossing, view.resolution?.runners, elapsed);
 }
 
-function drawSquad(ctx: CanvasRenderingContext2D, level: Level, view: LiveView): void {
-  for (const point of spectatorPoses(level, view, Date.now())) {
+function drawSquad(ctx: CanvasRenderingContext2D, poses: ReturnType<typeof spectatorPoses>): void {
+  for (const point of poses) {
     if (point.exposure) {
       ctx.strokeStyle = COLOR.coral;
       ctx.lineWidth = 4;

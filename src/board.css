@@ -149,6 +149,11 @@
   font-size: calc(var(--u) * 48);
 }
 
+.live-footer .tally {
+  position: static;
+  transform: none;
+}
+
 .live-footer {
   min-height: calc(var(--u) * 68);
   display: flex;

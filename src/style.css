@@ -216,7 +216,8 @@ i {
   top: calc(var(--u) * 330);
   padding: calc(var(--u) * 26) 0 calc(var(--u) * 30);
   text-align: center;
-  background: linear-gradient(90deg, rgba(4, 12, 28, 0), rgba(4, 12, 28, 0.88) 22%, rgba(4, 12, 28, 0.88) 78%, rgba(4, 12, 28, 0));
+  background: rgba(4, 12, 28, 0.86);
+  border-bottom: calc(var(--u) * 4) solid var(--cyan);
   animation: banner-in 1.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -247,7 +248,7 @@ i {
 @keyframes banner-in {
   0% {
     opacity: 0;
-    transform: translateX(calc(var(--u) * -90)) skewX(-8deg);
+    transform: translateX(calc(var(--u) * -90));
   }
   16% {
     opacity: 1;
@@ -259,7 +260,7 @@ i {
   }
   100% {
     opacity: 0;
-    transform: translateX(calc(var(--u) * 90)) skewX(-8deg);
+    transform: translateX(calc(var(--u) * 90));
   }
 }
 
@@ -740,7 +741,21 @@ i {
   --tag: var(--mint);
 }
 
-/* Squad tally during the run: five icons fill in safe (cyan) or spotted (coral). */
+.banks {
+  font: italic 800 calc(var(--u) * 38)/1.1 var(--display), sans-serif;
+  letter-spacing: 0.06em;
+  color: var(--amber);
+}
+#banks {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 7);
+  transform: translateX(-50%);
+  padding: calc(var(--u) * 4) calc(var(--u) * 24);
+  background: #06152b;
+}
+
+/* Squad tally during the run: five icons fill in safe or spotted. */
 .tally {
   position: absolute;
   left: 50%;
@@ -799,7 +814,8 @@ i {
   top: 50%;
   width: 48%;
   height: 25%;
-  background: linear-gradient(to right, currentColor 25%, transparent 25% 75%, currentColor 75%);
+  border-inline: calc(var(--u) * 5) solid currentColor;
+  box-sizing: border-box;
 }
 
 .tally-icons i.last {
@@ -821,12 +837,13 @@ i {
 }
 
 .tally-icons i.spotted::after {
-  left: 30%;
-  top: 40%;
-  width: 40%;
-  height: 43%;
-  background: linear-gradient(45deg, transparent 39%, currentColor 40% 60%, transparent 61%),
-              linear-gradient(-45deg, transparent 39%, currentColor 40% 60%, transparent 61%);
+  content: '×';
+  inset: 32% 0 0;
+  width: 100%;
+  height: auto;
+  text-align: center;
+  font: bold calc(var(--u) * 33)/0.75 sans-serif;
+  border: none;
 }
 
 .tally[data-result='all'] {
@@ -837,9 +854,11 @@ i {
   border-color: var(--amber);
   color: var(--amber);
   box-shadow: 0 0 calc(var(--u) * 32) #ffc857aa;
-  background: linear-gradient(115deg, #09203c 30%, #875414 50%, #09203c 70%);
-  background-size: 300% 100%;
-  animation: gold-sweep 0.8s ease-out forwards;
+  animation: gold-flash 0.55s ease-out;
+}
+.tally[data-rare='true'] i.safe {
+  color: #ffdf7d;
+  background: #976213;
 }
 @keyframes helmet-up {
   35% { transform: translateY(calc(var(--u) * -9)) scale(1.14); }
@@ -848,9 +867,9 @@ i {
   30% { transform: rotate(-14deg) scale(1.1); }
   65% { transform: rotate(10deg) scale(0.92); }
 }
-@keyframes gold-sweep {
-  from { background-position: 100% 0; }
-  to { background-position: 0 0; }
+@keyframes gold-flash {
+  from { background-color: #875414; }
+  to { background-color: rgba(4, 12, 28, 0.85); }
 }
 
 .tally-label {

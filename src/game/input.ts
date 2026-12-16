@@ -12,9 +12,11 @@ export function bindInput(
   let pending: PointerEvent | null = null;
 
   function cancel() {
+    const id = owner;
     owner = null;
     pending = null;
     game.cancel();
+    if (id !== null && stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id);
   }
 
   function aim(event: PointerEvent) {
@@ -65,6 +67,11 @@ export function bindInput(
   };
   window.addEventListener('pointercancel', lost);
   window.addEventListener('lostpointercapture', lost);
+  // Without capture we cannot rely on an up event beyond the window.
+  // Moving over the letterbox or HUD is still a valid drag.
+  window.addEventListener('pointerout', event => {
+    if (event.relatedTarget === null && owner === event.pointerId && !stage.hasPointerCapture?.(owner)) cancel();
+  });
   window.addEventListener('blur', cancel);
   window.addEventListener('pagehide', cancel);
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });

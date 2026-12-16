@@ -415,7 +415,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.82;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(C.bg);
@@ -717,7 +717,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         maxY = Math.max(maxY, CZ - q.y);
       }
       const top = blockTopTex.clone();
-      top.needsUpdate = true;
+      // Clones share the source. Wait for the loader before uploading a cold roof.
+      if (top.image) top.needsUpdate = true;
       levelTextures.push(top);
       top.repeat.set(1 / Math.max(1, maxX - minX), 1 / Math.max(1, maxY - minY));
       top.offset.set(-minX / Math.max(1, maxX - minX), -minY / Math.max(1, maxY - minY));
@@ -912,15 +913,17 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     return line;
   };
   const routeLine = makeLine(0x1f6fbf, 3.5, true, 0.9);
-  const trailMat = new LineMaterial({ linewidth: 7, vertexColors: true, transparent: true, depthWrite: false });
-  trailMat.blending = THREE.AdditiveBlending;
+  const trailMat = new LineMaterial({
+    linewidth: 6, vertexColors: true, transparent: true, depthWrite: false, depthTest: false,
+  });
   lineMats.push(trailMat);
   const trail = new Line2(new LineGeometry(), trailMat);
   trail.frustumCulled = false;
   trail.visible = false;
-  trail.renderOrder = 5;
+  trail.renderOrder = 15;
   scene.add(trail);
   const chargeLine = makeLine(0x1f8fe0, 6, false);
+  chargeLine.material.depthTest = false;
   const stubLine = makeLine(C.amber, 5, false, 0.9);
 
   // A route has at most six legs. A sampled trail has fewer than 16
@@ -949,8 +952,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       }
       if (line === trail) {
         const s = i / n, e = (i + 1) / n;
-        a.instanceColorStart.setXYZ(i, 0.25 * s, 0.9 * s, s);
-        a.instanceColorEnd.setXYZ(i, 0.25 * e, 0.9 * e, e);
+        a.instanceColorStart.setXYZ(i, 0.01, 0.08 + 0.84 * s * s, 0.52 + s);
+        a.instanceColorEnd.setXYZ(i, 0.01, 0.08 + 0.84 * e * e, 0.52 + e);
       }
     }
     // Each start/end pair shares one interleaved buffer.
@@ -962,7 +965,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   const edges = Array.from({ length: THROW.maxBounces }, () => {
     const edge = makeLine(C.amber, 10, false);
     edge.material.depthTest = false;
-    edge.renderOrder = 7;
+    edge.renderOrder = 15;
     return edge;
   });
 
@@ -989,6 +992,16 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   ringFill.rotation.x = -Math.PI / 2;
   ringFill.visible = false;
   scene.add(ringFill);
+  // Keep the exact landing point legible behind the near side of a building.
+  ring.material.depthTest = false;
+  ring.renderOrder = 6;
+  const bullseye = new THREE.Mesh(
+    new THREE.CircleGeometry(9, 24),
+    new THREE.MeshBasicMaterial({ color: C.white, transparent: true, depthTest: false, depthWrite: false }),
+  );
+  bullseye.rotation.x = -Math.PI / 2;
+  bullseye.renderOrder = 15;
+  scene.add(bullseye);
 
   const capsuleShadow = new THREE.Mesh(
     new THREE.CircleGeometry(28, 24),
@@ -1097,16 +1110,18 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   // Runners: ceramic figurines, drawn over the smoke so the squad stays visible (faint while hidden inside it).
   const runners: { fig: Figurine; shadow: THREE.Mesh; halo: THREE.Mesh }[] = [];
+  const runnerScale = 1.3;
   for (let i = 0; i < 5; i++) {
     const fig = makeFigurine(true);
-    fig.group.scale.setScalar(1.75);
+    // Each helmet fits the 26-unit spacing of the scored finish positions.
+    fig.group.scale.setScalar(runnerScale);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(22, 24),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
     );
     shadow.rotation.x = -Math.PI / 2;
     const halo = new THREE.Mesh(
-      new THREE.CircleGeometry(30, 32),
+      new THREE.RingGeometry(24, 30, 40),
       new THREE.MeshBasicMaterial({ color: C.coral, transparent: true, opacity: 0.55, depthWrite: false }),
     );
     halo.rotation.x = -Math.PI / 2;
@@ -1265,6 +1280,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   function updateAim(state: GameState): void {
     const aiming = state.phase === 'aim';
+    bullseye.visible = aiming && state.charging;
     if (thrower && throwerArrow) {
       const t = state.level.thrower;
       const aimAngle = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
@@ -1325,6 +1341,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       ring.scale.set(r, r, 1);
       ringFill.scale.set(r, r, 1);
       ring.position.copy(at(state.marker, 2));
+      bullseye.position.copy(ring.position);
       ringFill.position.copy(at(state.marker, 1.5));
       ring.rotation.z = state.clock * 0.6;
       const top = Math.max(1, state.preview.length);
@@ -1386,6 +1403,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     capsuleShadow.scale.setScalar(1 - hop * 0.006);
     capsuleShadow.material.opacity = 1 - hop * 0.014;
     const pts = flightTrail(flight, state.phaseTime).map(p => ({ ...p.point, height: 11 + p.hop }));
+    trailMat.opacity = Math.min(0.94, pts.length * 0.16);
     setLine(trail, pts, 11);
   }
 
@@ -1471,7 +1489,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   }
 
   function updateRunners(state: GameState): void {
-    const poses = squadPoses(state, 1.75);
+    const poses = squadPoses(state, runnerScale);
     const cloud = state.resolution?.cloud;
     poses.forEach((p, i) => {
       // Inside the cloud: draw faint, so "hidden" reads as hidden while the player can still count heads.
@@ -1515,7 +1533,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const opacity = p.spotted || p.last || p.arrived ? 1 : hidden ? 0.58 : p.alpha;
       for (const m of r.fig.mats) m.opacity = opacity;
       r.fig.mats[0].color.set(p.spotted ? 0xffc2c7 : C.ceramic);
-      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : 0x2f8ef0);
+      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : p.arrived ? 0x00b984 : 0x2f8ef0);
+      r.fig.mats[4].color.set(p.spotted ? 0xff9c9f : p.arrived ? C.mint : 0x9fd6ff);
       r.fig.mats[3].emissiveIntensity = p.spotted ? 0 : 0.9;
       r.shadow.position.copy(at({ x: p.x + 4, y: p.y + 6 }, 0.5));
       // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
@@ -1528,7 +1547,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const ringK = since < 0 ? 0 : Math.min(1, since / 0.3);
       r.halo.scale.setScalar(0.5 + 1.1 * (1 - Math.pow(1 - ringK, 3)));
       haloMat.opacity = p.last ? 0.92 : p.arrived ? 0.65 : 0.75 - 0.5 * ringK;
-      if (p.last || p.arrived) r.halo.scale.setScalar(p.last ? 1.05 : 0.64);
+      if (p.last || p.arrived) r.halo.scale.setScalar(p.last ? 1.2 : 0.54);
       const tagEl = spotTags[i];
       tagEl.hidden = !p.outLabel;
       if (!tagEl.hidden) {
@@ -1588,6 +1607,25 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     flashLight.intensity = state.flash * 4;
   }
 
+  // Exercise the actual first-use draw paths once behind the title. Merely
+  // compiling materials leaves driver work until the first draw on some GPUs.
+  // Use the composer's target so the colour space and shaders match gameplay.
+  let warmed = false;
+  function warmEffects(): void {
+    ensurePuffMeshes(1);
+    ensureSmoke(1);
+    const sample = [{ x: CX, y: CZ }, { x: CX + 30, y: CZ }];
+    for (const line of [routeLine, chargeLine, trail]) setLine(line, sample, 5);
+    for (const mesh of [canister, ring, ringFill, powerRing, sparks, puffMeshes[0], smokeSprites[0]]) {
+      mesh.visible = true;
+    }
+    sparks.count = 1;
+    renderer.setRenderTarget(composer.readBuffer);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    warmed = true;
+  }
+
   function updateCamera(state: GameState): void {
     const pos = BASE_CAM.clone();
     const look = LOOK.clone();
@@ -1635,6 +1673,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     },
     render(state) {
       if (state.level.id !== levelId) buildLevel(state.level);
+      if (!warmed) warmEffects();
       if (laneMesh) {
         const map = (laneMesh.material as THREE.MeshBasicMaterial).map;
         if (map) map.offset.x = -state.clock * 0.9;

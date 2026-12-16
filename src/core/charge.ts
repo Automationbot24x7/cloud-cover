@@ -35,12 +35,27 @@ export function chargeAt(seconds: number, min: number, max: number) {
 export function retimeCharge(seconds: number, min: number, oldTop: number, top: number): number {
   const { power, direction } = chargeAt(seconds, min, oldTop);
   const span = top - min;
-  const half = span + brakeDistance(span);
+  const brake = brakeDistance(span);
+  const half = span + brake;
   let distance = Math.max(0, power - min);
+  // On a shortening route, keep the return moving through its acceleration
+  // region. Clamping to a new maximum on every move resets its speed to zero.
+  if (direction < 0 && top < oldTop && oldTop - power < brake) {
+    distance = half - 2 * Math.sqrt(brake * (oldTop - power));
+    return (2 * half + HOLD - distance) / CHARGE_SPEED;
+  }
   if (power >= top) {
     distance = half;
-  } else if (distance > span - brakeDistance(span)) {
-    distance = half - 2 * Math.sqrt(brakeDistance(span) * (top - power));
+    // Dragging along a wall can shorten the route every frame. Carry the
+    // time already spent at full power so steering cannot restart the pause.
+    if (direction === 1 && power === oldTop) {
+      const oldSpan = oldTop - min;
+      const oldHalf = oldSpan + brakeDistance(oldSpan);
+      const phase = (seconds * CHARGE_SPEED) % (2 * oldHalf + HOLD);
+      distance += Math.max(0, phase - oldHalf);
+    }
+  } else if (distance > span - brake) {
+    distance = half - 2 * Math.sqrt(brake * (top - power));
   } else if (distance < Math.min(TAP_SECONDS * CHARGE_SPEED, span * 0.45)) {
     // Invert only the short cubic launch region.
     let lo = 0, hi = Math.min(TAP_SECONDS, span * 0.45 / CHARGE_SPEED);

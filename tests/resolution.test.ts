@@ -76,10 +76,25 @@ it('keeps the former hidden fifth OUT visible in both views, HUD, card and late 
   const view = structuredClone(reduceLive(aim, { type: 'cloud', ...resolution.cloud, resolution }, 1000));
   expect(spectatorCoverage(state.level, view)).toEqual(resolution.coverage);
   const out = resolution.runners[4];
-  game.update(out.eventAt - 0.01);
+  for (const [i, runner] of resolution.runners.entries()) {
+    game.update(runner.eventAt - 0.01 - state.phaseTime);
+    hud.frame(state);
+    const helmets = get('tally-icons').children;
+    expect(helmets[i].className).toBe(i === 4 ? 'last' : '');
+    expect(helmets.filter(icon => icon.className === 'safe')).toHaveLength(i);
+    if (i < 4) {
+      game.update(0.02);
+      hud.frame(state);
+      expect(helmets[i].className).toBe('safe');
+      expect(get('tally-label').textContent).toBe(`${i + 1}/5 SAFE`);
+    }
+  }
   expect(squadPoses(state)[4].spotted).toBe(false);
   expect(spectatorPoses(state.level, view, 1000 + state.phaseTime * 1000)[4].spotted).toBe(false);
   game.update(0.02);
+  hud.frame(state);
+  expect(get('tally-icons').children[4].className).toBe('spotted');
+  expect(squadPoses(state)[4].outLabel).toBe(true);
   const flat = recordingCanvas();
   renderWorld(flat.ctx, state);
   expect(flat.translate).toHaveBeenCalledWith(out.position.x, out.position.y);
