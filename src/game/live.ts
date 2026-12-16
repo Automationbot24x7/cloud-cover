@@ -1,10 +1,12 @@
+import type { Flight } from '../core/flight';
 import { SQUAD_SIZE, type RoundResolution } from '../core/resolution';
 import type { Cloud, SightLine, Vec } from '../core/types';
 
 export type LiveMessage =
   | { type: 'round'; index: number; total: number; levelId: string }
   | { type: 'aim'; marker: Vec; charging: boolean; ratio: number | null }
-  | { type: 'flight'; marker: Vec }
+  | { type: 'flight'; marker: Vec; flight?: Flight }
+  | { type: 'frame'; elapsed: number }
   | { type: 'cloud'; center: Vec; radius: number; resolution?: RoundResolution }
   | { type: 'result'; ratio: number; grade: 0 | 1 | 2 | 3; saved: number; points: number; score: number }
   | { type: 'summary'; score: number; saved: number; squad: number }
@@ -30,6 +32,8 @@ export interface LiveView {
   ratio: number | null;
   cloud: Cloud | null;
   resolution: RoundResolution | null;
+  flight: Flight | null;
+  elapsed: number | null;
   landedAt: number;
   lastResult: LiveResult | null;
   totalScore: number;
@@ -63,6 +67,18 @@ function isVec(value: unknown): value is Vec {
   return typeof point.x === 'number' && Number.isFinite(point.x) && typeof point.y === 'number' && Number.isFinite(point.y);
 }
 
+function isFlight(value: unknown): value is Flight {
+  const flight = value as Partial<Flight> | null;
+  return !!flight && Number.isFinite(flight.duration) &&
+    Array.isArray(flight.legs) && flight.legs.length > 0 && flight.legs.length <= 6 &&
+    flight.legs.every(l => l && isVec(l.from) && isVec(l.to) && l.end > l.start &&
+      [l.start, l.end, l.peak, l.length, l.distanceBefore].every(Number.isFinite)) &&
+    Array.isArray(flight.impacts) && flight.impacts.length <= 5 &&
+    flight.impacts.every(i => i && isVec(i.point) && isVec(i.normal) &&
+      Number.isFinite(i.at) && Number.isFinite(i.strength) && Array.isArray(i.edge) &&
+      i.edge.length === 2 && i.edge.every(isVec));
+}
+
 function isLine(line: SightLine): boolean {
   return !!line && isVec(line.from) && isVec(line.to) && isVec(line.end) &&
     ['open', 'cloud', 'wall'].includes(line.state);
@@ -90,7 +106,9 @@ function isLiveMessage(value: unknown): value is LiveMessage {
       return isVec(message.marker) && typeof message.charging === 'boolean' &&
         (message.ratio === null || (typeof message.ratio === 'number' && Number.isFinite(message.ratio)));
     case 'flight':
-      return isVec(message.marker);
+      return isVec(message.marker) && (message.flight === undefined || isFlight(message.flight));
+    case 'frame':
+      return Number.isFinite(message.elapsed);
     case 'cloud':
       return isVec(message.center) && typeof message.radius === 'number' && Number.isFinite(message.radius) &&
         (message.resolution === undefined || isResolution(message.resolution));
@@ -130,6 +148,7 @@ function isLiveView(value: unknown): value is LiveView {
     (view.marker === null || isVec(view.marker)) && typeof view.charging === 'boolean' &&
     (view.ratio === null || (typeof view.ratio === 'number' && Number.isFinite(view.ratio))) &&
     (cloud === null || (cloud !== undefined && isVec(cloud.center) && typeof cloud.radius === 'number' && Number.isFinite(cloud.radius))) &&
+    (view.flight === null || isFlight(view.flight)) && (view.elapsed === null || Number.isFinite(view.elapsed)) &&
     (view.resolution === null || isResolution(view.resolution)) && Number.isFinite(view.landedAt) &&
     validResult && typeof view.totalScore === 'number' && Number.isFinite(view.totalScore) &&
     typeof view.saved === 'number' && Number.isFinite(view.saved) &&
@@ -149,6 +168,8 @@ export function initialLiveView(at = 0): LiveView {
     ratio: null,
     cloud: null,
     resolution: null,
+    flight: null,
+    elapsed: null,
     landedAt: 0,
     lastResult: null,
     totalScore: 0,
@@ -173,6 +194,8 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
       ratio: null,
       cloud: null,
       resolution: null,
+      flight: null,
+      elapsed: null,
       landedAt: 0,
       lastResult: null,
       totalScore: message.index === 0 ? 0 : view.totalScore,
@@ -191,8 +214,12 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
       at,
     };
   }
+  if (message.type === 'frame') {
+    return view.status === 'flying' ? { ...view, elapsed: message.elapsed, at } : view;
+  }
   if (message.type === 'flight') {
-    return { ...view, status: 'flying', marker: { ...message.marker }, charging: false, ratio: null, at };
+    return { ...view, status: 'flying', marker: { ...message.marker }, flight: message.flight ?? null,
+      elapsed: message.flight ? 0 : null, charging: false, ratio: null, at };
   }
   if (message.type === 'cloud') {
     return {
@@ -201,6 +228,7 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
       cloud: message.resolution?.cloud ?? { center: { ...message.center }, radius: message.radius },
       resolution: message.resolution ?? null,
       landedAt: at,
+      elapsed: view.flight ? 0 : null,
       marker: null,
       charging: false,
       ratio: null,

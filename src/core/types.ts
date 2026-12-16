@@ -47,6 +47,8 @@ export interface ThrowResult {
   path: Vec[];
   landing: Vec;
   bounces: number;
+  /** Actual surface hits in order. Path vertices are the inset capsule centres. */
+  contacts: RayHit[];
   /** Total length of `path`. */
   length: number;
 }

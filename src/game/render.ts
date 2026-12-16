@@ -1,3 +1,5 @@
+import { EDGE_SECONDS, flightPose, flightTrail, type Flight } from '../core/flight';
+import { readoutPosition } from './readout';
 import smokeAUrl from '../assets/smoke-a.png';
 import smokeBUrl from '../assets/smoke-b.png';
 import type { SightLine, Vec } from '../core/types';
@@ -327,12 +329,8 @@ function drawLiveReadout(ctx: CanvasRenderingContext2D, state: GameState): void 
   ctx.save();
   ctx.font = '800 italic 34px "Barlow Condensed", sans-serif';
   const label = `${pct}%`;
-  const w = Math.max(ctx.measureText(label).width, 52) + 28;
-  const h = 62;
-  // Sit outside the ring, on whichever side has room.
-  const right = m.x + r + 14 + w < WORLD.w - 40;
-  const x = right ? m.x + r + 14 : m.x - r - 14 - w;
-  const y = Math.min(Math.max(m.y - h / 2, 120), WORLD.h - 60 - h);
+  const w = 120, h = 70;
+  const { x, y } = readoutPosition(m, r, state.touch);
   ctx.fillStyle = 'rgba(4, 12, 28, 0.88)';
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
@@ -418,6 +416,10 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
   const breathe = 0.5 + 0.5 * Math.sin(state.clock * 2.4);
   ctx.save();
   ctx.translate(t.x, t.y);
+  if (state.charging) {
+    const pull = 3 + 6 * state.charge / Math.max(1, state.preview.length);
+    ctx.translate(-Math.cos(dir) * pull, -Math.sin(dir) * pull);
+  }
   ctx.strokeStyle = `rgba(20, 121, 255, ${0.5 + 0.25 * breathe})`;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -451,7 +453,13 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.font = '700 15px "Barlow Condensed", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = DAY.ink;
-  ctx.fillText('YOU', t.x, t.y + 52);
+  if (state.charging) {
+    ctx.font = '800 22px "Barlow Condensed", sans-serif';
+    ctx.fillStyle = DAY.ink;
+    ctx.fillRect(t.x - 46, t.y - 86, 92, 28);
+    ctx.fillStyle = state.chargeDir === 1 ? COLOR.cyan : COLOR.amber;
+    ctx.fillText(state.chargeDir === 1 ? 'POWER +' : 'POWER -', t.x, t.y - 64);
+  } else ctx.fillText('YOU', t.x, t.y + 52);
 }
 
 function dottedPath(ctx: CanvasRenderingContext2D, pts: Vec[], clock: number, color: string, alpha: number): void {
@@ -466,25 +474,6 @@ function dottedPath(ctx: CanvasRenderingContext2D, pts: Vec[], clock: number, co
   pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.stroke();
   ctx.restore();
-}
-
-/** The points of `path` from its start up to `distance` along it. */
-function pathUpTo(path: Vec[], distance: number): Vec[] {
-  const out: Vec[] = [path[0]];
-  let left = distance;
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1];
-    const b = path[i];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (left <= len) {
-      const t = len > 0 ? left / len : 0;
-      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-      return out;
-    }
-    out.push(b);
-    left -= len;
-  }
-  return out;
 }
 
 function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -541,7 +530,7 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (!state.charging) return;
 
   // Live power: a solid line runs out along the route and the ring shows the landing right now.
-  const live = pathUpTo(path, state.charge);
+  const live = state.charged?.path ?? [];
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -560,7 +549,7 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.strokeStyle = DAY.blue;
   ctx.lineWidth = 3.5;
   ctx.setLineDash([10, 9]);
-  ctx.lineDashOffset = state.clock * 30;
+  ctx.lineDashOffset = state.clock * 56 * state.chargeDir;
   ctx.beginPath();
   ctx.arc(m.x, m.y, radius, 0, Math.PI * 2);
   ctx.fill();
@@ -583,19 +572,62 @@ function drawAimGuide(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.beginPath();
   ctx.arc(t.x, t.y, 44, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = share > 0.85 ? '#e28400' : DAY.blue;
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = state.chargeDir === -1 ? '#e28400' : DAY.blue;
   ctx.beginPath();
   ctx.arc(t.x, t.y, 44, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
 
-function drawCanister(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.phase !== 'flight' || !state.thrown) return;
-  const p = state.canister;
-  const spin = state.phaseTime * 22;
+/** The board and safe mode share the same contact and capsule drawing. */
+export function drawFlight(ctx: CanvasRenderingContext2D, flight: Flight, seconds: number): void {
   ctx.save();
+  ctx.lineCap = 'round';
+  for (const hit of flight.impacts) {
+    const t = (seconds - hit.at) / EDGE_SECONDS;
+    if (t < 0 || t >= 1) continue;
+    ctx.globalAlpha = 1 - t;
+    ctx.shadowColor = COLOR.amber;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.moveTo(hit.edge[0].x, hit.edge[0].y);
+    ctx.lineTo(hit.edge[1].x, hit.edge[1].y);
+    ctx.strokeStyle = '#ff8b21';
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff7bc';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  ctx.restore();
+  if (seconds >= flight.duration) return;
+  const { point: p, hop, spin, squeeze, axis } = flightPose(flight, seconds);
+  ctx.save();
+  const trail = flightTrail(flight, seconds);
+  ctx.lineCap = 'round';
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1], b = trail[i];
+    ctx.globalAlpha = i / trail.length;
+    ctx.beginPath();
+    ctx.moveTo(a.point.x, a.point.y - a.hop * 0.56);
+    ctx.lineTo(b.point.x, b.point.y - b.hop * 0.56);
+    ctx.strokeStyle = COLOR.blue;
+    ctx.lineWidth = 10;
+    ctx.stroke();
+    ctx.strokeStyle = COLOR.cyan;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
   ctx.translate(p.x, p.y);
+  ctx.fillStyle = 'rgba(5,22,52,' + (0.48 - hop * 0.007) + ')';
+  ctx.beginPath();
+  ctx.ellipse(2, 5, 16 - hop * 0.1, 9 - hop * 0.06, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.translate(0, -hop * 0.56);
+  ctx.rotate(axis);
+  ctx.scale(1 - squeeze * 0.28, 1 + squeeze * 0.22);
   const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 34);
   halo.addColorStop(0, 'rgba(244, 249, 255, 0.55)');
   halo.addColorStop(1, 'rgba(244, 249, 255, 0)');
@@ -603,16 +635,20 @@ function drawCanister(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.beginPath();
   ctx.arc(0, 0, 34, 0, Math.PI * 2);
   ctx.fill();
-  ctx.rotate(spin);
+  ctx.rotate(spin - axis);
   ctx.fillStyle = COLOR.white;
   ctx.strokeStyle = DAY.ink;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.roundRect(-11, -7, 22, 14, 5);
+  ctx.roundRect(-17, -10, 34, 20, 8);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = COLOR.blue;
-  ctx.fillRect(-3, -7, 6, 14);
+  ctx.fillRect(-6, -11, 12, 22);
+  ctx.fillStyle = COLOR.cyan;
+  ctx.fillRect(-3, -11, 6, 22);
+  ctx.fillStyle = DAY.ink;
+  ctx.fillRect(10, -5, 3, 10);
   ctx.restore();
 }
 
@@ -727,12 +763,20 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: Retur
       ctx.lineTo(x, y);
       ctx.stroke();
     }
+    if (pose.last || pose.arrived) {
+      ctx.lineWidth = pose.last ? 4 : 3;
+      ctx.strokeStyle = pose.last ? '#ffffff' : '#00bf8e';
+      ctx.beginPath();
+      ctx.arc(x, y, pose.last ? 23 : 15, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = alpha;
     // The same runner as the 3D view, seen from straight above: navy pack, white shoulder pads, blue helmet with
     // a paler crown. Drawn in code so it stays sharp at any size. "Up" in local space is the way the runner faces.
     ctx.translate(x, y);
     ctx.rotate(heading + Math.PI / 2);
-    if (running && !spotted) ctx.rotate(Math.sin(state.clock * 22 + i) * 0.08);
+    if (running) ctx.rotate(pose.stride * 0.12);
+    if (pose.ready) ctx.scale(1 + pose.ready * 0.12, 1 - pose.ready * 0.18);
     if (spotted) {
       // A coral mark under a runner who has been tagged out.
       ctx.fillStyle = 'rgba(255, 90, 106, 0.45)';
@@ -780,6 +824,19 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: Retur
       ctx.moveTo(x + 7, y - 7);
       ctx.lineTo(x - 7, y + 7);
       ctx.stroke();
+      if (pose.outLabel) {
+        ctx.globalAlpha = 1;
+        ctx.font = '800 26px "Barlow Condensed", sans-serif';
+        ctx.textAlign = 'center';
+        const across = Math.abs(Math.sin(heading)) > 0.6;
+        const offset = 63 + 45 * pose.sinceSpotted;
+        if (across) ctx.translate(exposure && exposure.from.x < x ? offset : -offset, 0);
+        const lift = across ? -6 : offset - 16;
+        ctx.fillStyle = '#b21b43';
+        ctx.fillRect(x - 27, y - lift - 23, 54, 29);
+        ctx.fillStyle = COLOR.white;
+        ctx.fillText('OUT', x, y - lift);
+      }
     }
     ctx.restore();
   }
@@ -799,6 +856,19 @@ function drawEffects(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.globalAlpha = Math.max(0, p.life / p.max);
     ctx.fillStyle = p.color;
     ctx.beginPath();
+    if (p.spark) {
+      const a = Math.atan2(p.vy, p.vx);
+      const len = 17 * p.life / p.max;
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + len * Math.cos(a), p.y + len * Math.sin(a));
+      ctx.strokeStyle = '#ff8b19';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff7bd';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      continue;
+    }
     ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
     ctx.fill();
   }
@@ -826,17 +896,19 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState): vo
   drawScanBeams(ctx, state, state.phase === 'aim' || state.phase === 'intro' || state.phase === 'attract' ? 1 : 0);
   drawBlocks(ctx, state);
   const poses = squadPoses(state);
-  drawSquad(ctx, state, poses, false);
   drawSquadBeat(ctx, state);
   drawWatchers(ctx, state);
   drawThrower(ctx, state);
   drawSweep(ctx, state);
   drawCloud(ctx, state);
   // Decorative wisps extend beyond the blocking radius. Keep exposed runners readable.
+  drawSquad(ctx, state, poses, false);
   drawSquad(ctx, state, poses, true);
   drawAimGuide(ctx, state);
   drawLiveReadout(ctx, state);
-  drawCanister(ctx, state);
+  if (state.flight && (state.phase === 'flight' || state.phase === 'reveal')) {
+    drawFlight(ctx, state.flight, state.phaseTime + (state.phase === 'flight' ? 0 : state.flight.duration));
+  }
   drawEffects(ctx, state);
   ctx.restore();
   if (state.flash > 0) {

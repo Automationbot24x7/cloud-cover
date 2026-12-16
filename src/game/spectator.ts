@@ -2,7 +2,7 @@ import { posesAt } from './squad';
 import { TIMING } from './state';
 import type { Coverage, Vec } from '../core/types';
 import { computeCoverage, crossingSamples } from '../core/vision';
-import { COLOR } from './render';
+import { COLOR, drawFlight } from './render';
 import { ARENA, WORLD, wallsOf, type Level } from './levels';
 import type { LiveView } from './live';
 
@@ -18,7 +18,9 @@ export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view:
   drawWatchers(ctx, level.watchers, clock);
   if (view.cloud) drawCloud(ctx, view.cloud.center, view.cloud.radius, clock);
   drawSquad(ctx, level, view);
-  if (view.status === 'aiming' && view.charging && view.marker) {
+  if (view.status === 'flying' && view.flight) {
+    drawFlight(ctx, view.flight, (view.elapsed ?? 0) + (view.cloud ? view.flight.duration : 0));
+  } else if (view.status === 'aiming' && view.charging && view.marker) {
     drawMarker(ctx, view.marker, level.cloudRadius, clock);
   } else if (view.status === 'flying' && view.marker) {
     drawCanister(ctx, view.marker);
@@ -198,7 +200,7 @@ function drawWatchers(ctx: CanvasRenderingContext2D, watchers: Vec[], clock: num
 }
 
 export function spectatorPoses(level: Level, view: LiveView, now: number) {
-  const elapsed = view.lastResult ? TIMING.reveal : (now - view.landedAt) / 1000;
+  const elapsed = view.lastResult ? TIMING.reveal : view.elapsed ?? (now - view.landedAt) / 1000;
   return posesAt(level.crossing, view.resolution?.runners, elapsed);
 }
 
@@ -216,9 +218,19 @@ function drawSquad(ctx: CanvasRenderingContext2D, level: Level, view: LiveView):
     ctx.strokeStyle = 'rgba(4, 12, 28, 0.9)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, 9, 0, Math.PI * 2);
+    ctx.arc(point.x, point.y - point.hop * 0.56, point.last ? 17 : 11, 0, Math.PI * 2);
+    if (point.last) ctx.strokeStyle = COLOR.white;
     ctx.fill();
     ctx.stroke();
+    if (point.outLabel) {
+      ctx.save();
+      if (Math.abs(Math.sin(point.heading)) > 0.6) ctx.translate(-67, 25);
+      ctx.font = '800 32px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeText('OUT', point.x, point.y - 28 - point.sinceSpotted * 62);
+      ctx.fillText('OUT', point.x, point.y - 28 - point.sinceSpotted * 62);
+      ctx.restore();
+    }
   }
 }
 

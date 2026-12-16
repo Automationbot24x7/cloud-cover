@@ -11,6 +11,7 @@ import type { Vec } from './core/types';
 import { isMuted, setMuted, unlock, updateMusic } from './game/audio';
 import { createDemo, TITLE_SECONDS } from './game/demo';
 import { createGame } from './game/game';
+import { bindInput } from './game/input';
 import { createHud } from './game/hud';
 import { LEVELS, WORLD } from './game/levels';
 import { dayKey, mapOfTheDay, parFor } from './game/run';
@@ -62,7 +63,6 @@ if (params.get('r') !== '2d' && (params.get('r') === '3d' || !readSafe())) {
       event.preventDefault();
       useSafeMode('graphics context lost');
     });
-    bindInput(canvas3d);
   } catch (error) {
     document.getElementById('world3d')?.remove();
     console.warn('3D renderer unavailable, using safe mode', error);
@@ -74,6 +74,7 @@ if (params.get('r') !== '2d' && (params.get('r') === '3d' || !readSafe())) {
 function useSafeMode(reason: string): void {
   if (!r3d) return;
   console.warn(`Cloud Cover safe mode: ${reason}`);
+  input.cancel();
   r3d.dispose();
   r3d = null;
   canvas.style.display = '';
@@ -148,7 +149,6 @@ const dailyTitle = (): string => (fixedMaps.length ? '' : mapOfTheDay(LEVELS, da
 const dailyPar = (): number | undefined => (fixedMaps.length ? undefined : parFor(game.state.run));
 
 let lastAimPublish = Number.NEGATIVE_INFINITY;
-let lastFlightPublish = Number.NEGATIVE_INFINITY;
 let cloudPublished = false;
 let liveSnapshot = initialLiveView();
 
@@ -162,7 +162,6 @@ function sendLive(message: LiveMessage): void {
 function sendLiveIdle(): void {
   cloudPublished = false;
   lastAimPublish = Number.NEGATIVE_INFINITY;
-  lastFlightPublish = Number.NEGATIVE_INFINITY;
   sendLive({ type: 'idle' });
 }
 
@@ -182,8 +181,8 @@ const game = createGame({
   },
   onTimeUp: () => hud.showTimeUp(),
   onThrow: () => {
-    sendLive({ type: 'flight', marker: { ...game.state.canister } });
-    lastFlightPublish = Number.NEGATIVE_INFINITY;
+    input.cancel();
+    sendLive({ type: 'flight', marker: { ...game.state.canister }, flight: game.state.flight! });
     hud.showThrow();
   },
   onResult: (result) => {
@@ -226,35 +225,7 @@ const hud = createHud(
   game.totalRounds,
 );
 
-/** Pointer handling for one game canvas (the 2D canvas, and the 3D canvas when it is in use). */
-function bindInput(target: HTMLCanvasElement): void {
-  target.addEventListener('pointermove', (event) => {
-    lastPointer.x = event.clientX;
-    lastPointer.y = event.clientY;
-    game.pointer(toWorld(event));
-  });
-  target.addEventListener('pointerdown', (event) => {
-    lastPointer.x = event.clientX;
-    lastPointer.y = event.clientY;
-    unlock();
-    setMuted(isMuted());
-    try {
-      // Keep receiving the release even if the pointer leaves the canvas mid-charge.
-      target.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic or already-released pointers cannot be captured; the throw still works.
-    }
-    game.pointer(toWorld(event));
-    game.press();
-  });
-  target.addEventListener('pointerup', (event) => {
-    game.pointer(toWorld(event));
-    game.release();
-  });
-  target.addEventListener('pointercancel', () => game.release());
-  target.addEventListener('contextmenu', (event) => event.preventDefault());
-}
-bindInput(canvas);
+const input = bindInput(document.getElementById('stage')!, game, toWorld, unlock, lastPointer);
 window.addEventListener('resize', resize);
 
 if (import.meta.env.DEV) {
@@ -269,6 +240,7 @@ let lastInput = last;
 
 /** Return the game and HUD to the attract screen. */
 function resetToAttract(): void {
+  input.cancel();
   game.reset();
   sendLiveIdle();
   hud.showAttract(dailyTitle(), dailyPar());
@@ -294,6 +266,7 @@ const operator = createOperatorPanel({
 window.addEventListener('keydown', (event) => {
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'o') {
     event.preventDefault();
+    input.cancel();
     operator.toggle();
   } else if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'g') {
     // Hidden booth key: flip between full 3D and the flat safe mode.
@@ -357,7 +330,10 @@ function frame(now: number): void {
   }
   // Dev-only test hook: automated screenshots freeze time and step the game themselves.
   const frozen = import.meta.env.DEV && (window as unknown as { __freeze?: boolean }).__freeze === true;
-  if (!frozen) game.update(dt);
+  if (!frozen) {
+    input.flush();
+    game.update(dt, now / 1000);
+  }
   if (!frozen) updateAttract(dt);
   if (!frozen && hud.tick(dt)) {
     game.reset();
@@ -375,13 +351,14 @@ function frame(now: number): void {
     });
     lastAimPublish = now;
   }
-  if (!frozen && st.phase === 'flight' && now - lastFlightPublish >= 100) {
-    sendLive({ type: 'flight', marker: { ...st.canister } });
-    lastFlightPublish = now;
-  }
   if (!frozen && st.resolution && !cloudPublished) {
     sendLive({ type: 'cloud', ...st.resolution.cloud, resolution: st.resolution });
     cloudPublished = true;
+  }
+  // Only the playback clock crosses the channel each frame. The board
+  // samples the same timeline even when a slow laptop clamps its step.
+  if (!frozen && (st.phase === 'flight' || st.phase === 'reveal')) {
+    sendLive({ type: 'frame', elapsed: st.phaseTime });
   }
   updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, st.charge / Math.max(1, st.preview.length)) : 0);
 

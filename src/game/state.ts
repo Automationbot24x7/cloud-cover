@@ -1,5 +1,6 @@
-import { RUN_LENGTH, RUN_START, type RoundResolution, type RoundResult } from '../core/resolution';
+import { REVEAL_SECONDS, RUN_LENGTH, RUN_START, type RoundResolution, type RoundResult } from '../core/resolution';
 export { SQUAD_SIZE, type Grade, type RoundResult } from '../core/resolution';
+import type { Flight } from '../core/flight';
 import type { Coverage, Segment, ThrowResult, Vec } from '../core/types';
 import type { Level } from './levels';
 
@@ -22,6 +23,7 @@ export interface Puff {
 export interface Particle {
   x: number;
   y: number;
+  spark: boolean;
   vx: number;
   vy: number;
   life: number;
@@ -67,6 +69,9 @@ export interface GameState {
   preview: ThrowResult;
   /** True while the button is held and power is building. */
   charging: boolean;
+  /** Touch point in logical stage coordinates, for keeping the label clear. */
+  touch: Vec | null;
+  charged: ThrowResult | null;
   /** Current throw distance in world units while charging. */
   charge: number;
   /** +1 while power is rising, -1 while it swings back. */
@@ -78,6 +83,7 @@ export interface GameState {
   timeLeft: number;
 
   thrown: ThrowResult | null;
+  flight: Flight | null;
   flightDuration: number;
   bouncesHeard: number;
   canister: Vec;
@@ -99,7 +105,7 @@ export interface GameState {
 }
 
 /** World units of throw distance gained per second of holding. */
-export const CHARGE_SPEED = 1150;
+export { CHARGE_SPEED } from '../core/charge';
 
 /** Seconds each scripted phase lasts. */
 /** The live "% hidden" number shows while charging on this many opening maps, then only the ring and beams. */
@@ -112,6 +118,6 @@ export const TIMING = {
   sweepLength: 0.75,
   runStart: RUN_START,
   runLength: RUN_LENGTH,
-  reveal: 2.15,
+  reveal: REVEAL_SECONDS,
   result: 1.45,
 } as const;

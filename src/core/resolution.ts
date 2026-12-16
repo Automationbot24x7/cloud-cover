@@ -4,7 +4,10 @@ import { computeCoverage, crossingSamples } from './vision';
 export const SQUAD_SIZE = 5;
 export const PRO_MULTIPLIER = 1.5;
 export const RUN_START = 0.95;
-export const RUN_LENGTH = 1.05;
+export const RUN_LENGTH = 0.73;
+export const RUN_GAP = 0.135;
+const FINAL_BEAT = 0.12;
+export const REVEAL_SECONDS = RUN_START + RUN_LENGTH + (SQUAD_SIZE - 1) * RUN_GAP + FINAL_BEAT + 0.44;
 
 /** 0 exposed, 1 thin cover, 2 covered, 3 perfect cover. */
 export type Grade = 0 | 1 | 2 | 3;
@@ -93,13 +96,14 @@ export function resolveRound(
   const exposed = samples.filter(p => visible.has(p));
   const saved = open === 0 ? SQUAD_SIZE : Math.min(SQUAD_SIZE - 1, Math.round(SQUAD_SIZE * ratio));
   const runners = Array.from({ length: SQUAD_SIZE }, (_, i): Runner => {
-    const start = RUN_START + i * 0.07;
+    const start = RUN_START + i * RUN_GAP;
+    const eventAt = start + RUN_LENGTH + (i === SQUAD_SIZE - 1 ? FINAL_BEAT : 0);
     if (i < saved) {
-      return { start, eventAt: start + RUN_LENGTH * 0.7, position: padPosition(level.crossing, i, true), exposure: null };
+      return { start, eventAt, position: padPosition(level.crossing, i, true), exposure: null };
     }
     const index = Math.floor((i - saved + 0.5) * exposed.length / (SQUAD_SIZE - saved));
     const position = exposed[index];
-    return { start, eventAt: start + RUN_LENGTH * 0.8, position, exposure: visible.get(position)! };
+    return { start, eventAt, position, exposure: visible.get(position)! };
   });
 
   const basePoints = Math.round(ratio * 800);

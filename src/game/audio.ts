@@ -92,17 +92,17 @@ export const chargeTone = (() => {
 })();
 
 export const sfx = {
-  throw: (): void => {
+  throw: (duration: number): void => {
     if (quiet) return;
     play(voices.throw);
-    // Make room for the bounces, the bloom and "GO!": they happen within about 1.6 s of the throw.
-    if (ctx) music?.duck(ctx.currentTime, 1.6);
+    if (ctx) music?.duck(ctx.currentTime, duration + 0.83);
   },
-  bounce: (index: number): void => play((c, d, t) => voices.bounce(c, d, t, index)),
+  bounce: (index: number, strength: number): void => play((c, d, t) => voices.bounce(c, d, t, index, strength)),
   bloom: (): void => play(voices.bloom),
   block: (step: number): void => play((c, d, t) => voices.block(c, d, t, step)),
   go: (): void => play(voices.go),
-  spotted: (): void => play(voices.spotted),
+  spotted: (index: number): void => play((c, d, t) => voices.spotted(c, d, t, index)),
+  encore: (): void => play(voices.encore),
   safe: (index: number): void => play((c, d, t) => voices.safe(c, d, t, index)),
   result: (grade: number): void => {
     if (quiet) return;

@@ -90,7 +90,8 @@ it('keeps the former hidden fifth OUT visible in both views, HUD, card and late 
     expect(flat.lineTo).toHaveBeenCalledWith(line.end.x, line.end.y);
     if (line.state === 'cloud') expect(board.lineTo).not.toHaveBeenCalledWith(line.to.x, line.to.y);
   }
-  game.update(0.1);
+  expect(state.results).toHaveLength(0);
+  game.update(TIMING.reveal - state.phaseTime);
   hud.frame(state);
   expect(state.results[0]).toBe(resolution.result);
   const result = reduceLive(view, { type: 'result', ...resolution.result, score: state.score });

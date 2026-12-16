@@ -123,8 +123,11 @@ export const voices = {
     tone(ctx, dest, t, { freq: 170, to: 65, glide: 0.055, peak: 0.22, decay: 0.07 });
   },
 
-  /** Steel canister on concrete: a bright click exciting four ringing steel modes, different every hit. */
-  bounce(ctx: Ctx, dest: AudioNode, t: number, index: number): void {
+  /** Glancing hits tick. A square hit adds a much deeper knock under the ring. */
+  bounce(ctx: Ctx, dest: AudioNode, t: number, index: number, strength = 1): void {
+    const pitch = 1 + index * 0.065;
+    tone(ctx, dest, t, { freq: 325, to: 115, glide: 0.04, peak: 0.29 * strength ** 2, attack: 0.001, decay: 0.087 });
+    tone(ctx, dest, t, { freq: 935 * pitch, peak: 0.105 * strength, attack: 0.001, decay: 0.14 });
     noise(ctx, dest, t, { type: 'highpass', freq: 2500, peak: 0.45, attack: 0.001, decay: 0.005 });
     for (const [f, p, d] of [
       [1180, 0.9, 0.11],
@@ -132,8 +135,8 @@ export const voices = {
       [2630, 0.5, 0.06],
       [3890, 0.35, 0.04],
     ] as const) {
-      const k = Math.pow(0.95, index) * (0.94 + Math.random() * 0.12);
-      noise(ctx, dest, t, { type: 'bandpass', freq: f * k, q: 32, peak: p, attack: 0.001, decay: d });
+      const k = pitch * (0.98 + Math.random() * 0.04);
+      noise(ctx, dest, t, { type: 'bandpass', freq: f * k, q: 32, peak: p * strength, attack: 0.001, decay: d });
     }
   },
 
@@ -253,14 +256,22 @@ export const voices = {
 
   /** A runner reaches cover: a short bell that rises with each one, so a clean sweep sounds like a run up a scale. */
   safe(ctx: Ctx, dest: AudioNode, t: number, index: number): void {
-    const step = [0, 2, 4, 7, 9][Math.min(4, index)];
-    tone(ctx, dest, t, { type: 'triangle', freq: hz(84 + step), peak: 0.07, attack: 0.002, decay: 0.18 });
+    const step = [0, 2, 4, 7, 12][Math.min(4, index)];
+    tone(ctx, dest, t, { type: 'triangle', freq: hz(84 + step), peak: index === 4 ? 0.135 : 0.105, attack: 0.002, decay: index === 4 ? 0.32 : 0.18 });
     tone(ctx, dest, t, { freq: hz(96 + step), peak: 0.025, attack: 0.002, decay: 0.1 });
   },
 
   /** A runner is spotted: a short, cutting sting. */
-  spotted(ctx: Ctx, dest: AudioNode, t: number): void {
-    tone(ctx, dest, t, { type: 'square', freq: hz(84), to: hz(79), peak: 0.06, decay: 0.12 });
+  spotted(ctx: Ctx, dest: AudioNode, t: number, index = 0): void {
+    tone(ctx, dest, t, { type: 'triangle', freq: hz(84 - index), to: hz(67 - index), peak: 0.17, decay: 0.15 });
+    noise(ctx, dest, t, { type: 'bandpass', freq: 1700, peak: 0.25, attack: 0.001, decay: 0.064 });
+  },
+
+  /** An answering flourish after the fifth bell on a perfect multi-bank. */
+  encore(ctx: Ctx, dest: AudioNode, t: number): void {
+    [79, 84, 88, 91].forEach((note, i) => {
+      tone(ctx, dest, t + 0.08 + i * 0.074, { freq: hz(note), peak: 0.115, decay: 0.28 });
+    });
   },
 
   /** Last-seconds clock tick. */

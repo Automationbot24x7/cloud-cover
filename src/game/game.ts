@@ -1,17 +1,16 @@
+import { chargeAt, retimeCharge, PRESS_BUFFER, TAP_SECONDS } from '../core/charge';
+import { flightPose, makeFlight } from '../core/flight';
 import { computeThrow } from '../core/throw';
 import { resolveRound } from '../core/resolution';
-import type { Vec } from '../core/types';
+import type { ThrowResult, Vec } from '../core/types';
 import { computeCoverage, crossingSamples } from '../core/vision';
 import { chargeTone, sfx } from './audio';
 import { LEVELS, THROW, wallsOf, type Level } from './levels';
 import { RUN_TIERS, dayKey, isProRound, todaysRun } from './run';
 import { COLOR } from './render';
-import { CHARGE_SPEED, TIMING, type GameState, type Puff, type RoundResult } from './state';
+import { TIMING, type GameState, type Puff, type RoundResult } from './state';
 
-/** Shorter presses than this are taps, not throws. */
-export const TAP_SECONDS = 0.25;
-
-const FLIGHT_SPEED = 2300;
+export { TAP_SECONDS } from '../core/charge';
 
 export interface GameHooks {
   /** A new round is on screen (intro banner). */
@@ -71,13 +70,14 @@ function makePuffs(radius: number, seed: number): Puff[] {
 export interface Game {
   state: GameState;
   /** Advance the simulation by `dt` seconds. */
-  update(dt: number): void;
+  update(dt: number, now?: number): void;
   /** Pointer moved to this world position. */
   pointer(world: Vec): void;
   /** Button down: start building power. */
-  press(): void;
+  press(now?: number): void;
   /** Button up: throw with the power built so far. */
-  release(): void;
+  release(now?: number): void;
+  cancel(): void;
   /** Begin a fresh run from round one. */
   start(): void;
   /** Return to the idle attract screen. */
@@ -116,15 +116,18 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     baseline: { lines: [], wall: 0, cloud: 0, open: 0, ratio: 1 },
     aim: { x: 0, y: 0 },
     aimed: false,
-    preview: { path: [first.thrower, first.thrower], landing: first.thrower, bounces: 0, length: 0 },
+    preview: { path: [first.thrower, first.thrower], landing: first.thrower, bounces: 0, contacts: [], length: 0 },
     charging: false,
+    touch: null,
+    charged: null,
     charge: THROW.minRange,
     chargeDir: 1,
     marker: { ...first.thrower },
     live: null,
     timeLeft: 0,
     thrown: null,
-    flightDuration: 0.4,
+    flight: null,
+    flightDuration: 0,
     bouncesHeard: 0,
     canister: { ...first.thrower },
     resolution: null,
@@ -142,10 +145,12 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   let timeAtThrow = 0;
   let lastTick = 0;
   let pressedAt = 0;
+  let cycleStart = 0;
+  let cycleTop = 0;
+  let buffered = false;
   /** Sound cues already played this round, so each fires once. */
   let goPlayed = false;
-  let spottedPlayed = 0;
-  let safePlayed = 0;
+  let outcomesPlayed = 0;
 
   function setPhase(phase: GameState['phase']): void {
     state.phase = phase;
@@ -164,7 +169,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
 
   function refreshPreview(): void {
     state.preview = computeThrow(state.level.thrower, aimPoint(THROW.maxRange), state.walls, THROW);
-    state.marker = pointAlong(state.preview.path, Math.min(state.charge, state.preview.length)).point;
+    if (!state.charging) state.marker = aimPoint(THROW.minRange);
   }
 
   function loadRound(index: number): void {
@@ -188,27 +193,33 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.charge = THROW.minRange;
     state.chargeDir = 1;
     state.live = null;
+    buffered = false;
+    state.touch = null;
+    state.charged = null;
     state.thrown = null;
+    state.flight = null;
     state.resolution = null;
     state.puffs = [];
     state.bouncesHeard = 0;
     state.blocksHeard = 0;
     goPlayed = false;
-    spottedPlayed = 0;
-    safePlayed = 0;
+    outcomesPlayed = 0;
     state.canister = { ...level.thrower };
     lastTick = Math.ceil(level.seconds);
     refreshPreview();
   }
 
-  function burst(at: Vec, count: number, speed: number, color: string, size: number): void {
+  function burst(at: Vec, count: number, speed: number, color: string, size: number, normal?: Vec): void {
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
+      const angle = normal
+        ? Math.atan2(normal.y, normal.x) + (Math.random() - 0.5) * 2.72
+        : Math.random() * Math.PI * 2;
       const v = speed * (0.35 + Math.random() * 0.65);
-      const life = 0.35 + Math.random() * 0.45;
+      const life = normal ? 0.13 + Math.random() * 0.13 : 0.35 + Math.random() * 0.45;
       state.particles.push({
         x: at.x,
         y: at.y,
+        spark: !!normal,
         vx: Math.cos(angle) * v,
         vy: Math.sin(angle) * v,
         life,
@@ -241,62 +252,81 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     setPhase('reveal');
   }
 
-  function pointAlong(path: Vec[], distance: number): { point: Vec; segment: number } {
-    let left = distance;
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1];
-      const b = path[i];
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
-      if (left <= len || i === path.length - 1) {
-        const t = len > 0 ? Math.min(1, left / len) : 1;
-        return { point: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, segment: i - 1 };
-      }
-      left -= len;
+  // Browser input and animation timestamps are monotonic seconds. Scripted
+  // playback uses the same interface with the simulation clock by default.
+  function press(now = state.clock): void {
+    if (state.phase === 'intro') {
+      buffered = TIMING.intro - state.phaseTime <= PRESS_BUFFER;
+      return;
     }
-    return { point: path[path.length - 1], segment: Math.max(0, path.length - 2) };
-  }
-
-  function press(): void {
     if (state.phase !== 'aim' || state.charging) return;
     state.charging = true;
-    pressedAt = state.clock;
+    pressedAt = cycleStart = now;
+    cycleTop = Math.max(THROW.minRange, state.preview.length);
     state.charge = THROW.minRange;
     state.chargeDir = 1;
     chargeTone.start();
+  }
+
+  function cancel(): void {
+    buffered = false;
+    state.touch = null;
+    if (!state.charging) return;
+    state.charging = false;
+    state.charged = null;
+    state.charge = THROW.minRange;
+    state.chargeDir = 1;
+    state.live = null;
+    chargeTone.stop();
     refreshPreview();
   }
 
-  function release(): void {
+  function release(now = state.clock): void {
+    buffered = false;
+    state.touch = null;
     if (state.phase !== 'aim' || !state.charging) return;
-    // A quick tap is a first-timer who has not found "hold" yet: keep the canister and show them.
-    if (state.clock - pressedAt < TAP_SECONDS) {
-      state.charging = false;
-      state.charge = THROW.minRange;
-      state.chargeDir = 1;
-      state.live = null;
-      chargeTone.stop();
-      refreshPreview();
+    if (now - pressedAt < TAP_SECONDS || !state.charged) {
+      cancel();
       hooks.onTap?.();
       return;
     }
-    fire(state.charge);
+    // Commit the last displayed prediction, even if a move arrived between frames.
+    fire(state.charged);
   }
 
-  function fire(range: number): void {
-    if (state.phase !== 'aim') return;
+  function fire(shot: ThrowResult): void {
     timeAtThrow = state.timeLeft;
     state.charging = false;
+    state.touch = null;
     state.live = null;
     chargeTone.stop();
-    state.thrown = computeThrow(state.level.thrower, aimPoint(range), state.walls, THROW);
-    state.flightDuration = Math.min(0.8, Math.max(0.26, state.thrown.length / FLIGHT_SPEED));
+    state.thrown = shot;
+    state.flight = makeFlight(shot);
+    state.flightDuration = state.flight.duration;
     state.bouncesHeard = 0;
-    sfx.throw();
-    hooks.onThrow?.();
     setPhase('flight');
+    sfx.throw(state.flightDuration);
+    hooks.onThrow?.();
   }
 
-  function update(dt: number): void {
+  function charge(now: number): void {
+    const top = Math.max(THROW.minRange, state.preview.length);
+    if (Math.abs(top - cycleTop) > 1e-6) {
+      cycleStart = now - retimeCharge(now - cycleStart, THROW.minRange, cycleTop, top);
+      cycleTop = top;
+    }
+    const { power, direction } = chargeAt(now - cycleStart, THROW.minRange, top);
+    state.charge = power;
+    state.chargeDir = direction;
+    state.charged = power >= top ? state.preview : computeThrow(state.level.thrower, aimPoint(power), state.walls, THROW);
+    state.marker = state.charged.landing;
+    state.live = computeCoverage(state.level.watchers, state.samples, state.walls, [
+      { center: state.marker, radius: state.level.cloudRadius },
+    ]);
+    chargeTone.set((power - THROW.minRange) / Math.max(1, top - THROW.minRange));
+  }
+
+  function update(dt: number, now = state.clock + dt): void {
     state.clock += dt;
     state.phaseTime += dt;
     state.shownScore += (state.score - state.shownScore) * Math.min(1, dt * 9);
@@ -320,6 +350,11 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
         if (state.phaseTime >= TIMING.intro) {
           setPhase('aim');
           hooks.onAim?.();
+          if (buffered) {
+            buffered = false;
+            press(now);
+            charge(now);
+          }
         }
         break;
 
@@ -328,60 +363,28 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
         const whole = Math.ceil(state.timeLeft);
         if (whole < lastTick && whole <= 3 && whole >= 1) sfx.tick();
         lastTick = whole;
-        if (state.charging) {
-          const top = Math.max(THROW.minRange + 1, state.preview.length);
-          state.charge += CHARGE_SPEED * dt * state.chargeDir;
-          if (state.charge >= top) {
-            state.charge = top;
-            state.chargeDir = -1;
-          } else if (state.charge <= THROW.minRange) {
-            state.charge = THROW.minRange;
-            state.chargeDir = 1;
-          }
-          state.marker = pointAlong(state.preview.path, state.charge).point;
-          state.live = computeCoverage(state.level.watchers, state.samples, state.walls, [
-            { center: state.marker, radius: state.level.cloudRadius },
-          ]);
-          chargeTone.set((state.charge - THROW.minRange) / (top - THROW.minRange));
-        }
         if (state.timeLeft <= 0) {
           state.timeLeft = 0;
           // Out of time: throw with whatever power is built, or a short lob if the button was never held.
           hooks.onTimeUp?.();
-          fire(state.charging ? state.charge : Math.min(state.preview.length, 420));
-        }
+          fire(state.charged ?? computeThrow(state.level.thrower, aimPoint(420), state.walls, THROW));
+        } else if (state.charging) charge(now);
         break;
       }
 
       case 'flight': {
-        const thrown = state.thrown;
-        if (!thrown) break;
-        const k = Math.min(1, state.phaseTime / state.flightDuration);
-        // Ease out a touch so the canister settles instead of stopping dead.
-        const eased = 1 - Math.pow(1 - k, 1.6);
-        const { point, segment } = pointAlong(thrown.path, thrown.length * eased);
-        state.canister = point;
-        while (state.bouncesHeard < segment && state.bouncesHeard < thrown.bounces) {
-          const at = thrown.path[state.bouncesHeard + 1];
-          sfx.bounce(state.bouncesHeard);
-          burst(at, 10, 300, COLOR.amber, 3);
-          state.rings.push({ x: at.x, y: at.y, life: 0.3, max: 0.3, from: 4, to: 38, color: COLOR.amber });
-          state.shake = Math.max(state.shake, 4);
-          state.bouncesHeard += 1;
+        const flight = state.flight;
+        if (!flight) break;
+        state.canister = flightPose(flight, state.phaseTime).point;
+        while (state.bouncesHeard < flight.impacts.length) {
+          const hit = flight.impacts[state.bouncesHeard];
+          if (state.phaseTime < hit.at) break;
+          sfx.bounce(state.bouncesHeard++, hit.strength);
+          burst(hit.point, 14, 690 * hit.strength, COLOR.amber, 3.5, hit.normal);
+          state.rings.push({ ...hit.point, life: 0.23, max: 0.23, from: 5, to: 50, color: COLOR.amber });
+          state.shake = Math.max(state.shake, 5 * hit.strength);
         }
-        if (Math.random() < dt * 90) {
-          state.particles.push({
-            x: point.x,
-            y: point.y,
-            vx: (Math.random() - 0.5) * 40,
-            vy: (Math.random() - 0.5) * 40,
-            life: 0.3,
-            max: 0.3,
-            size: 3.5,
-            color: 'rgba(244, 249, 255, 0.8)',
-          });
-        }
-        if (k >= 1) land();
+        if (state.phaseTime >= flight.duration) land();
         break;
       }
 
@@ -398,17 +401,27 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
           goPlayed = true;
           sfx.go();
         }
-        // A sting for each runner the moment a watcher spots them (same timing the renderers use).
-        const finished = runners.filter(r => state.phaseTime >= r.eventAt);
-        const spottedNow = finished.filter(r => r.exposure).length;
-        while (spottedPlayed < spottedNow) {
-          spottedPlayed++;
-          sfx.spotted();
-        }
-        const safeNow = finished.length - spottedNow;
-        while (safePlayed < safeNow) {
-          sfx.safe(safePlayed);
-          safePlayed++;
+        while (outcomesPlayed < runners.length && state.phaseTime >= runners[outcomesPlayed].eventAt) {
+          const { exposure, position } = runners[outcomesPlayed];
+          const last = outcomesPlayed === runners.length - 1;
+          const color = exposure ? COLOR.coral : COLOR.mint;
+          state.rings.push({ ...position, life: 0.32, max: 0.32, from: 10, to: last ? 74 : 43, color });
+          if (exposure) {
+            sfx.spotted(outcomesPlayed);
+            burst(position, 10, 215, color, 3.2);
+            state.shake = last ? 5 : 2;
+          } else {
+            sfx.safe(outcomesPlayed);
+            if (last) {
+              const rare = result.grade === 3 && result.bounces >= 2;
+              burst(state.level.crossing.b, 32, 400, rare ? COLOR.amber : color, 4);
+              if (rare) {
+                for (const runner of runners) burst(runner.position, 9, 480, COLOR.amber, 4);
+                sfx.encore();
+              }
+            }
+          }
+          outcomesPlayed++;
         }
         if (state.phaseTime >= TIMING.reveal) {
           state.results.push(result);
@@ -480,5 +493,5 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
 
   loadRound(0);
 
-  return { state, update, pointer, press, release, start, reset, totalRounds: options.maps?.length || RUN_TIERS.length };
+  return { state, update, pointer, press, release, cancel, start, reset, totalRounds: options.maps?.length || RUN_TIERS.length };
 }

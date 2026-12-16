@@ -1,4 +1,4 @@
-import { Vec, Segment, ThrowOptions, ThrowResult } from './types';
+import { Vec, RayHit, Segment, ThrowOptions, ThrowResult } from './types';
 import {
   add,
   sub,
@@ -40,71 +40,25 @@ export function computeThrow(
   let remaining = distance(origin, target);
   remaining = Math.max(options.minRange, Math.min(options.maxRange, remaining));
 
-  const bouncePoints: Vec[] = [];
-  let bounces = 0;
-  let pos = { ...origin };
-
-  // 3. Simulate the flight
+  const path = [origin];
+  const contacts: RayHit[] = [];
+  let pos = origin;
   while (true) {
     const hit = raycast(pos, dir, remaining + options.skin, walls);
-
     if (!hit || hit.distance > remaining + options.skin + EPS) {
-      // No hit — move remaining distance and land
-      const landing = add(pos, scale(dir, remaining));
-      if (
-        bouncePoints.length > 0 &&
-        distance(landing, bouncePoints[bouncePoints.length - 1]) < EPS
-      ) {
-        // Landing equals last bounce point — don't duplicate
-        return {
-          path: [origin, ...bouncePoints],
-          landing: bouncePoints[bouncePoints.length - 1],
-          bounces,
-          length: pathLength([origin, ...bouncePoints]),
-        };
-      }
-      return {
-        path: [origin, ...bouncePoints, landing],
-        landing,
-        bounces,
-        length: pathLength([origin, ...bouncePoints, landing]),
-      };
+      const end = add(pos, scale(dir, remaining));
+      if (!contacts.length || distance(end, pos) >= EPS) path.push(end);
+      break;
     }
-
-    // Hit found — move to just before the wall
     const moved = Math.max(0, hit.distance - options.skin);
     pos = add(pos, scale(dir, moved));
-    bouncePoints.push({ ...pos });
-    bounces += 1;
-
-    // Update remaining distance
+    path.push(pos);
+    contacts.push(hit);
+    if (contacts.length >= options.maxBounces) break;
     remaining = (remaining - moved) * options.bounceKeep;
-
-    // Reflect direction
     dir = reflect(dir, hit.normal);
-
-    // Check max bounces
-    if (bounces >= options.maxBounces) {
-      // Current position is the landing
-      if (
-        bouncePoints.length > 0 &&
-        distance(pos, bouncePoints[bouncePoints.length - 1]) < EPS
-      ) {
-        return {
-          path: [origin, ...bouncePoints],
-          landing: bouncePoints[bouncePoints.length - 1],
-          bounces,
-          length: pathLength([origin, ...bouncePoints]),
-        };
-      }
-      return {
-        path: [origin, ...bouncePoints, pos],
-        landing: pos,
-        bounces,
-        length: pathLength([origin, ...bouncePoints, pos]),
-      };
-    }
   }
+  return { path, contacts, bounces: contacts.length, landing: path[path.length - 1], length: pathLength(path) };
 }
 
 /** Compute the total length of a path. */

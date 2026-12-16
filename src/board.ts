@@ -194,6 +194,7 @@ function paintLive(): void {
 /** Applies a message using its receipt time so the board can expire a stale game window. */
 function receiveLive(message: LiveMessage): void {
   view = reduceLive(view, message, Date.now());
+  if (message.type === 'frame') return;
   calloutFor(message, view);
   if (view.status === 'idle') {
     showAttract();

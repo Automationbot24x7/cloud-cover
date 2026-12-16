@@ -771,25 +771,86 @@ i {
 }
 
 .tally-icons i {
+  position: relative;
   display: block;
-  width: calc(var(--u) * 34);
-  height: calc(var(--u) * 34);
+  width: calc(var(--u) * 51);
+  height: calc(var(--u) * 46);
   margin: 0;
   transform: none;
-  border-radius: 50%;
-  border: calc(var(--u) * 3) solid rgba(155, 182, 220, 0.5);
-  background: transparent;
-  transition: background 0.15s, border-color 0.15s;
+  border-radius: 48% 48% 30% 30%;
+  border: calc(var(--u) * 3) solid currentColor;
+  color: #7995b8;
+  background: #263d61;
+  box-shadow: inset 0 calc(var(--u) * 5) rgba(255,255,255,0.22);
+}
+
+.tally-icons i::before {
+  content: '';
+  position: absolute;
+  inset: 33% 6% 10%;
+  border-radius: 42%;
+  background: #06152b;
+}
+
+.tally-icons i::after {
+  content: '';
+  position: absolute;
+  left: 26%;
+  top: 50%;
+  width: 48%;
+  height: 25%;
+  background: linear-gradient(to right, currentColor 25%, transparent 25% 75%, currentColor 75%);
+}
+
+.tally-icons i.last {
+  color: white;
+  transform: scale(1.12);
+  box-shadow: 0 0 calc(var(--u) * 14) var(--cyan);
 }
 
 .tally-icons i.safe {
-  background: var(--cyan);
-  border-color: var(--cyan);
+  color: var(--mint);
+  background: #13896f;
+  animation: helmet-up 0.24s ease-out;
 }
 
 .tally-icons i.spotted {
-  background: var(--coral);
-  border-color: var(--coral);
+  color: var(--coral);
+  background: #a22d48;
+  animation: helmet-down 0.24s ease-out;
+}
+
+.tally-icons i.spotted::after {
+  left: 30%;
+  top: 40%;
+  width: 40%;
+  height: 43%;
+  background: linear-gradient(45deg, transparent 39%, currentColor 40% 60%, transparent 61%),
+              linear-gradient(-45deg, transparent 39%, currentColor 40% 60%, transparent 61%);
+}
+
+.tally[data-result='all'] {
+  box-shadow: 0 0 calc(var(--u) * 28) #3df2b480;
+  color: var(--mint);
+}
+.tally[data-rare='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 calc(var(--u) * 32) #ffc857aa;
+  background: linear-gradient(115deg, #09203c 30%, #875414 50%, #09203c 70%);
+  background-size: 300% 100%;
+  animation: gold-sweep 0.8s ease-out forwards;
+}
+@keyframes helmet-up {
+  35% { transform: translateY(calc(var(--u) * -9)) scale(1.14); }
+}
+@keyframes helmet-down {
+  30% { transform: rotate(-14deg) scale(1.1); }
+  65% { transform: rotate(10deg) scale(0.92); }
+}
+@keyframes gold-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
 }
 
 .tally-label {
@@ -854,10 +915,10 @@ i {
   font-style: italic;
   font-size: calc(var(--u) * 26);
   letter-spacing: 0.1em;
-  animation: spotted-pop 1.1s ease-out forwards;
+  animation: spotted-pop 0.48s ease-out forwards;
 }
 @keyframes spotted-pop {
-  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.6); }
+  0% { opacity: 1; transform: translate(-50%, -80%) scale(1); }
   15% { opacity: 1; transform: translate(-50%, -100%) scale(1.15); }
   30% { transform: translate(-50%, -100%) scale(1); }
   80% { opacity: 1; }

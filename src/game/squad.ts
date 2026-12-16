@@ -11,16 +11,20 @@ export interface SquadPose {
   spotted: boolean;
   exposure: SightLine | null;
   sinceSpotted: number;
+  /** Only the latest tag speaks. Its badge sits beside the lane. */
+  outLabel: boolean;
   alpha: number;
   /** Height of a celebration hop, world units (0 when standing). */
   hop: number;
   running: boolean;
+  stride: number;
+  ready: number;
+  last: boolean;
   /** True once a runner who made it has reached the far pad. */
   arrived: boolean;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const easeOutCubic = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
 
 /** Positions of the five squad members for the current frame (same timing as the 2D renderer). */
 export function squadPoses(state: GameState, spread = 1): SquadPose[] {
@@ -36,17 +40,32 @@ export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapse
     const runner = runners?.[i];
     const done = !!runner && elapsed >= runner.eventAt;
     const exposure = done ? runner.exposure : null;
-    const progress = runner ? easeOutCubic((elapsed - runner.start) / (runner.eventAt - runner.start)) : 0;
+    // A push off the line, then carry speed to the actual event. Easing out
+    // over the full run made the figure look stationary before it was scored.
+    const t = runner ? clamp01((elapsed - runner.start) / (runner.eventAt - runner.start)) : 0;
+    const progress = t * (0.8 + 0.2 * t);
+    const last = !!runners && i === SQUAD_SIZE - 1 && elapsed >= runners[i - 1].eventAt && !done;
     const target = runner?.position ?? start;
     const sinceSpotted = done && exposure ? elapsed - runner.eventAt : -1;
-    const hopTime = done && !exposure ? elapsed - runner.eventAt - TIMING.runLength * 0.15 : 0;
+    const final = runners?.[SQUAD_SIZE - 1];
+    const party = final && !final.exposure ? elapsed - final.eventAt : -1;
+    const arrival = done && !exposure ? elapsed - runner.eventAt : -1;
+    const jump = (time: number, duration: number) => Math.sin(Math.PI * clamp01(time / duration));
+    const hop = party >= 0
+      ? 32 * jump(party, 0.28) + 11 * jump(party - 0.28, 0.15)
+      : 14 * jump(arrival, 0.22);
+    const travel = Math.hypot(target.x - start.x, target.y - start.y) * progress;
     return {
       x: done ? target.x : start.x + (target.x - start.x) * progress,
       y: done ? target.y : start.y + (target.y - start.y) * progress,
       heading, exposure, sinceSpotted,
+      outLabel: sinceSpotted >= 0 && sinceSpotted < 0.48 && elapsed < (runners?.[i + 1]?.eventAt ?? Infinity),
       spotted: !!exposure,
       alpha: exposure ? Math.max(0.35, 1 - sinceSpotted * 1.2) : 1,
-      hop: hopTime > 0 ? Math.abs(Math.sin(hopTime * 9 + i)) * 14 * Math.max(0, 1 - hopTime / 1.6) : 0,
+      hop,
+      last,
+      stride: done ? 0 : Math.sin(travel / 11),
+      ready: runner && elapsed < runner.start ? clamp01(1 - (runner.start - elapsed) / 0.15) : 0,
       running: progress > 0 && !done,
       arrived: done && !exposure,
     };
