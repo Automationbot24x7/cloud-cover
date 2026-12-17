@@ -8,7 +8,7 @@
  * A separate "tension" value (0..1) opens a filter on the whole music bus while the player charges.
  * Notes are scheduled slightly ahead of time, the usual Web Audio pattern, so timing stays tight.
  */
-import { hz, saturator } from './voices';
+import { hz, RESCUE, saturator } from './voices';
 
 type Ctx = BaseAudioContext;
 
@@ -29,7 +29,7 @@ const CHORDS = [
 ];
 // A sparse pentatonic hook over the eight bars: [bar, sixteenth, midi, length in sixteenths].
 const LEAD: ReadonlyArray<readonly [number, number, number, number]> = [
-  [0, 0, 76, 3], [0, 4, 79, 2], [0, 6, 81, 6],
+  ...RESCUE.map((n,i) => [0, [0,2,4,6,10][i], n, i===4 ? 5 : 1.5] as const),
   [1, 4, 79, 2], [1, 6, 76, 4], [1, 12, 74, 4],
   [2, 0, 76, 3], [2, 4, 79, 2], [2, 6, 84, 6],
   [3, 4, 83, 2], [3, 6, 81, 4], [3, 12, 79, 4],
@@ -285,6 +285,8 @@ export function createMusic(ctx: Ctx, dest: AudioNode, startAt: number): Music {
   return {
     schedule(until) {
       if (stopped) return;
+      // A hidden tab can sleep for hours. Never queue the missed bars.
+      if (nextTime < ctx.currentTime - STEP) nextTime = ctx.currentTime;
       while (nextTime < until) {
         playStep(nextTime, step);
         step++;
@@ -297,7 +299,7 @@ export function createMusic(ctx: Ctx, dest: AudioNode, startAt: number): Music {
     setTension(value, at) {
       const k = Math.max(0, Math.min(1, value));
       tone.frequency.setTargetAtTime(2400 + k * 7000, at, 0.08);
-      bus.gain.setTargetAtTime(0.55 + k * 0.08, at, 0.1);
+      bus.gain.setTargetAtTime(0.43 + k * 0.06, at, 0.1);
     },
     lift() {
       pendingLift = true;

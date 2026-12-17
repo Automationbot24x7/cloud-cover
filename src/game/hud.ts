@@ -1,7 +1,9 @@
+import { chainName, chase, mastery } from '../core/competition';
+import type { Receipt } from './live';
 import { GRADE_LABEL } from '../core/resolution';
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
-import { WORLD, type Level } from './levels';
+import { LEVELS, WORLD, type Level } from './levels';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
 import { showBanks, showTally } from './tally';
@@ -54,7 +56,7 @@ export interface Hud {
   /** Show the title screen. `dailyTitle` names today's final map. */
   showAttract(): void;
   hideAttract(): void;
-  showRound(index: number, level: Level, total: number): void;
+  showRound(index: number, level: Level, total: number, leader: number | null, score: number): void;
   showAim(): void;
   showThrow(): void;
   showResult(result: RoundResult, index: number): void;
@@ -68,6 +70,8 @@ export interface Hud {
 }
 
 export interface HudActions {
+  canSave?(): boolean;
+  commit?(receipt: Receipt | null): void;
   play(): void;
   reset(): void;
 }
@@ -95,6 +99,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   const icons = el('tally-icons').children;
   const tallyLabel = el('tally-label');
 
+  let leader: number | null = null;
   let tag = '';
   let finalScore = 0;
   let finalSaved = 0;
@@ -145,15 +150,23 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   function commit(): void {
     if (tag.length < TAG_LENGTH || entry.hidden) return;
     const at = Date.now();
-    const rank = saveScore({ name: tag, score: finalScore, saved: finalSaved, squad: totalRounds * SQUAD_SIZE, at });
-    sfx.start();
+    const previous = loadToday(at)[0];
+    const rank = actions.canSave?.() === false ? 0 : saveScore({ name: tag, score: finalScore, saved: finalSaved, squad: totalRounds * SQUAD_SIZE, at });
+    const record = rank === 1 && !!previous && finalScore > previous.score;
+    const receipt = rank ? { name: tag, at, rank, record, highlight: false } : null;
+    actions.commit?.(receipt);
+    if (record) sfx.record();
+    else if (rank) sfx.ui();
+    if (receipt?.highlight) el('summary-kicker').textContent = 'SHOT OF THE DAY';
+    if (record) el('summary-kicker').textContent = receipt?.highlight ? 'RECORD   /   SHOT OF THE DAY' : 'NEW HIGH SCORE';
     entry.hidden = true;
     saved.hidden = false;
     el('saved-rank').textContent = rank > 0 ? `${tag}   ·   #${rank} TODAY` : 'SCORE NOT SAVED';
     if (rank > 0) el('placing').textContent = `#${rank} TODAY`;
     else el('placing').textContent = 'UNRANKED';
-    renderBoardRows(el('summary-board'), loadToday(), 5, at, true);
+    renderBoardRows(el('summary-board'), loadToday(), 5, rank ? at : undefined, true);
     idle = 0;
+    summaryAge = Math.min(summaryAge,45-SAVED_IDLE);
     idleLimit = SAVED_IDLE;
   }
 
@@ -198,6 +211,15 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         tally.style.left = finish.y < 700 ? '50%' : finish.x >= WORLD.w / 2 ? '24%' : '76%';
         showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
+      if (state.phase === 'aim') {
+        const race = chase(state.score, leader, totalRounds-state.roundIndex,
+          isProRound(totalRounds-1,totalRounds), state.timeLeft/state.level.seconds);
+        const goal = el('chase');
+        const text = leader === null ? '' : !race.need ? 'PAST THE RECORD' :
+          race.outOfReach ? mastery(state.results).saved+' SAFE SO FAR' :
+          race.need.toLocaleString('en-US')+' TO TAKE #1';
+        if (goal.textContent !== text) goal.textContent = text;
+      }
       const seconds = el('seconds');
       seconds.hidden = state.phase !== 'aim';
       seconds.textContent = Math.ceil(state.timeLeft) + 's';
@@ -224,13 +246,17 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       attract.hidden = true;
     },
 
-    showRound(index, level, total) {
+    showRound(index, level, total, best, totalScore) {
+      leader = best;
+      const race = chase(totalScore, best, total-index, isProRound(total-1,total));
       toast.hidden = true;
       const pro = isProRound(index, total);
       el('hud').classList.toggle('pro', pro);
       el('round-no').textContent = pro ? 'PRO   1.5X' : `ROUND ${index+1}/${total}`;
       el('banner-kicker').textContent = pro ? 'FINAL ROUND   /   1.5X POINTS' : index === total - 1 ? 'FINAL ROUND' : `ROUND ${index + 1} OF ${total}`;
-      el('banner-title').textContent = level.title;
+      el('banner-title').textContent = pro && best !== null
+        ? !race.need ? 'PAST THE RECORD' : race.outOfReach ? 'SAVE THE LAST FIVE' : race.need.toLocaleString('en-US')+' TO TAKE #1'
+        : level.title;
       el('banner-brief').textContent = level.brief;
       banner.hidden = false;
       roundTitle.textContent = level.title;
@@ -280,7 +306,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       if (result.bounces > 0) {
         const chip = document.createElement('span');
         chip.className = 'chip';
-        chip.textContent = result.bounces > 1 ? `${result.bounces} BANKS` : 'BANK SHOT';
+        chip.textContent = chainName(result.bounces);
         chips.append(chip);
       }
       if (result.timeBonus >= 120) {
@@ -297,12 +323,26 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     showSummary(results, total, par) {
       const parLine = el('summary-par');
       const fmt = (n:number) => n.toLocaleString('en-US');
-      const {rank,next,gap,target} = placing(total,loadToday().map(e=>e.score),par);
-      el('placing').textContent = `#${rank} TODAY`;
-      el('target').textContent = rank > 1 ? `${fmt(gap)} MORE POINT${gap === 1 ? '' : 'S'} FOR #${next}` : `NEXT TARGET   ${fmt(target)}`;
-      parLine.textContent = par ? total === par ? 'ON PAR' : `${fmt(Math.abs(total-par))} ${total>par?'ABOVE':'BELOW'} PAR` : '';
-      const shot = results.reduce((a,b) => a.points >= b.points ? a : b);
-      el('best-shot').textContent = `BEST THROW   /   ${fmt(shot.points)} PTS   ·   ${shot.bounces} BANK${shot.bounces===1?'':'S'}   ·   ${Math.round(shot.ratio*100)}% HIDDEN`;
+      const today = loadToday();
+      const best = today[0]?.score ?? null;
+      const {rank,next,gap,target} = placing(total,today.map(e=>e.score),par);
+      const m = mastery(results);
+      const shot = m.best!;
+      const race = chase(total,best,0,false);
+      el('summary-kicker').textContent = m.perfect === results.length ? 'PERFECT RUN' : 'RUN COMPLETE';
+      el('placing').textContent = best === null ? 'FIRST RUN' : total > best ? 'NEW HIGH SCORE' :
+        total === best ? 'TIED THE LEADER' : fmt(race.need)+' TO TAKE #1';
+      el('target').textContent = rank > 1 && next > 1 ? fmt(gap)+' MORE FOR #'+next :
+        rank === 1 ? 'NEXT TARGET   '+fmt(target) : 'TARGET   '+fmt(race.target!);
+      parLine.textContent = par ? total === par ? 'ON PAR' : fmt(Math.abs(total-par))+(total>par?' ABOVE':' BELOW')+' PAR' : '';
+      el('best-shot').textContent = 'BEST THROW   /   '+LEVELS.find(l=>l.id===shot.levelId)?.title.toUpperCase()+'   ·   '+fmt(shot.points)+' PTS   ·   '+Math.round(shot.ratio*100)+'% HIDDEN';
+      el('mastery').textContent = m.perfect+' PERFECT   /   '+(m.chain ?
+        'BEST CHAIN   '+m.chain+(m.chain === 1 ? ' BANK' : ' BANKS') : 'TRY A PERFECT BANK');
+      const weakest = results.reduce((a,b)=>a.ratio < b.ratio || (a.ratio === b.ratio && a.timeBonus <= b.timeBonus) ? a : b);
+      const map = LEVELS.find(l=>l.id===weakest.levelId)?.title.toUpperCase();
+      el('improve').textContent = weakest.ratio < 1 ? 'NEXT TIME   /   HIDE MORE OF '+map :
+        'NEXT TIME   /   THROW SOONER ON '+map;
+      el('breakdown').textContent = fmt(m.cover)+' COVER   +   '+fmt(m.speed)+' SPEED   +   '+fmt(m.banks)+' BANKS'+(m.extra ? '   +   '+fmt(m.extra)+' FINAL BONUS' : '');
       summaryAge = 0;
       parLine.dataset.beat = par && total >= par ? 'yes' : 'no';
       toast.hidden = true;
@@ -328,6 +368,15 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       summary.hidden = false;
       idle = 0;
       idleLimit = ENTRY_IDLE;
+      if (actions.canSave?.() === false) {
+        entry.hidden = true;
+        saved.hidden = false;
+        el('placing').textContent = 'UNRANKED';
+        el('target').textContent = 'PLAY THE DAILY SIX TO COMPETE';
+        el('saved-rank').textContent = "TODAY'S BEST";
+        renderBoardRows(el('summary-board'),today,5);
+        idleLimit = SAVED_IDLE;
+      }
       wantsReset = false;
     },
 

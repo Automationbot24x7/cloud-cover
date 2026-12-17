@@ -4,7 +4,7 @@
  * inside a click or key handler (browsers block audio until then).
  */
 import { createMusic, type Music } from './music';
-import { chargeVoice, voices } from './voices';
+import { chargeVoice, noiseBuffer, voices } from './voices';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -27,6 +27,7 @@ export function prepareAudio(): void {
   try {
     if (!ctx && !prepared && window.AudioContext) {
       prepared = new AudioContext();
+      noiseBuffer(prepared);
       if (prepared.state === 'running') void prepared.suspend();
     }
   } catch {
@@ -85,9 +86,9 @@ export function updateMusic(phase: string, tension: number): void {
   music.schedule(now + 0.2);
 }
 
-function play(fn: (c: BaseAudioContext, d: AudioNode, t: number) => void): void {
+function play(fn: (c: BaseAudioContext, d: AudioNode, t: number) => void, delay = 0): void {
   if (!ctx || !sfxBus || quiet) return;
-  fn(ctx, sfxBus, ctx.currentTime + 0.005);
+  fn(ctx, sfxBus, ctx.currentTime + 0.005 + delay);
 }
 
 /** The charging hum that follows the power meter while the button is held. */
@@ -99,8 +100,8 @@ export const chargeTone = (() => {
       voice = chargeVoice(ctx, sfxBus, ctx.currentTime);
     },
     /** `level` is the power from 0 to 1. */
-    set(level: number): void {
-      if (ctx && voice) voice.set(level, ctx.currentTime);
+    set(level: number, direction: number): void {
+      if (ctx && voice) voice.set(level, ctx.currentTime, direction);
     },
     stop(): void {
       if (ctx && voice) voice.stop(ctx.currentTime);
@@ -113,18 +114,23 @@ export const sfx = {
   throw: (duration: number): void => {
     if (quiet) return;
     play(voices.throw);
-    if (ctx) music?.duck(ctx.currentTime, duration + 0.83);
+    if (ctx) music?.duck(ctx.currentTime, duration + 2.75, 0.36, 1250);
   },
-  bounce: (index: number, strength: number): void => play((c, d, t) => voices.bounce(c, d, t, index, strength)),
-  bloom: (): void => play(voices.bloom),
-  block: (step: number): void => play((c, d, t) => voices.block(c, d, t, step)),
-  go: (): void => play(voices.go),
-  spotted: (index: number): void => play((c, d, t) => voices.spotted(c, d, t, index)),
-  encore: (): void => play(voices.encore),
-  safe: (index: number): void => play((c, d, t) => voices.safe(c, d, t, index)),
-  result: (grade: number): void => {
+  bounce: (index: number, strength: number, delay = 0): void => play((c, d, t) => voices.bounce(c, d, t, index, strength), delay),
+  bloom: (delay = 0): void => play(voices.bloom, delay),
+  block: (step: number, delay = 0): void => play((c, d, t) => voices.block(c, d, t, step), delay),
+  go: (delay = 0): void => play(voices.go, delay),
+  spotted: (index: number, delay = 0): void => play((c, d, t) => voices.spotted(c, d, t, index), delay),
+  encore: (delay = 0): void => play(voices.encore, delay),
+  safe: (index: number, delay = 0): void => play((c, d, t) => voices.safe(c, d, t, index), delay),
+  record: (): void => {
     if (quiet) return;
-    play((c, d, t) => voices.result(c, d, t, grade));
+    play(voices.record);
+    if (ctx) music?.duck(ctx.currentTime, 1.7, 0.25);
+  },
+  result: (grade: number, delay = 0): void => {
+    if (quiet) return;
+    play((c, d, t) => voices.result(c, d, t, grade), delay);
     if (ctx) music?.duck(ctx.currentTime, 0.7, 0.56, 1500);
     if (grade === 3) music?.lift();
   },

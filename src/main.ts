@@ -14,7 +14,9 @@ import { createGame } from './game/game';
 import { bindInput } from './game/input';
 import { createHud } from './game/hud';
 import { LEVELS, WORLD } from './game/levels';
-import { parFor } from './game/run';
+import { loadToday } from './game/store';
+import { saveShot, selectShot, type Shot } from './game/replay';
+import { dayKey, parFor } from './game/run';
 import { createOperatorPanel } from './game/operator';
 import { drawAim } from './game/aim';
 import { prepareDeck, renderWorld } from './game/render';
@@ -147,7 +149,8 @@ const fixedMaps = (new URLSearchParams(location.search).get('maps') ?? '')
   .map((id) => LEVELS.find((l) => l.id === id.trim()))
   .filter((l): l is (typeof LEVELS)[number] => !!l);
 let lastAimPublish = Number.NEGATIVE_INFINITY;
-let cloudPublished = false;
+let candidate: Shot | null = null;
+let runDay = dayKey();
 let liveSnapshot = initialLiveView();
 
 /** Publishes live state without interrupting the game if browser messaging is unavailable. */
@@ -158,7 +161,7 @@ function sendLive(message: LiveMessage): void {
 
 /** Clears the current run from the board and starts a fresh idle timeout window. */
 function sendLiveIdle(): void {
-  cloudPublished = false;
+  candidate = null;
   lastAimPublish = Number.NEGATIVE_INFINITY;
   sendLive({ type: 'idle' });
 }
@@ -168,9 +171,14 @@ const lastPointer = { x: 0, y: 0 };
 
 const game = createGame({
   onRound: (index, level) => {
-    cloudPublished = false;
-    sendLive({ type: 'round', index, total: game.totalRounds, levelId: level.id });
-    hud.showRound(index, level, game.totalRounds);
+    if (index === 0) {
+      candidate = null;
+      runDay = dayKey();
+    }
+    const practice = fixedMaps.length > 0 || runDay !== dayKey();
+    const leader = practice ? null : loadToday()[0]?.score ?? null;
+    sendLive({ type: 'round', index, total: game.totalRounds, levelId: level.id, leader, intro: true, practice });
+    hud.showRound(index, level, game.totalRounds, leader, game.state.score);
   },
   onAim: () => hud.showAim(),
   onTap: () => {
@@ -182,6 +190,12 @@ const game = createGame({
     input.cancel();
     sendLive({ type: 'flight', marker: { ...game.state.canister }, flight: game.state.flight! });
     hud.showThrow();
+  },
+  onLand: timeLeft => {
+    const { resolution, roundIndex } = game.state;
+    if (!resolution) return;
+    candidate = selectShot(candidate, resolution, roundIndex, timeLeft);
+    sendLive({ type: 'cloud', ...resolution.cloud, resolution });
   },
   onResult: (result) => {
     sendLive({
@@ -195,9 +209,9 @@ const game = createGame({
     hud.showResult(result, game.state.roundIndex);
   },
   onSummary: (results, score) => {
-    const par = fixedMaps.length ? undefined : parFor(game.state.run);
+    const par = fixedMaps.length || runDay !== dayKey() ? undefined : parFor(game.state.run);
     sendLive({
-      type: 'summary',
+      type: 'summary', practice: par === undefined,
       score,
       saved: results.reduce((total, result) => total + result.saved, 0),
       squad: game.totalRounds * SQUAD_SIZE,
@@ -208,6 +222,13 @@ const game = createGame({
 
 const hud = createHud(
   {
+    canSave: () => !fixedMaps.length && runDay === dayKey(),
+    commit: receipt => {
+      if (receipt && candidate && runDay === dayKey(receipt.at)) {
+        receipt.highlight = saveShot(candidate, receipt.name, runDay);
+      }
+      sendLive({ type: 'commit', receipt });
+    },
     play: () => {
       unlock();
       setMuted(isMuted());
@@ -365,23 +386,24 @@ function frame(now: number): void {
   }
   hud.frame(game.state);
   const st = game.state;
-  if (!frozen && st.phase === 'aim' && now - lastAimPublish >= 100) {
+  if (!frozen && st.phase === 'aim' && (st.charging || liveSnapshot.charging || liveSnapshot.status === 'intro' || now - lastAimPublish >= 40)) {
     sendLive({
       type: 'aim',
+      sample: { aim: { ...st.aim }, charge: st.charge, direction: st.chargeDir, left: st.timeLeft },
       marker: { ...st.marker },
       charging: st.charging,
       ratio: st.charging && st.roundIndex < LIVE_READOUT_ROUNDS ? st.live?.ratio ?? null : null,
     });
     lastAimPublish = now;
   }
-  if (!frozen && st.resolution && !cloudPublished) {
-    sendLive({ type: 'cloud', ...st.resolution.cloud, resolution: st.resolution });
-    cloudPublished = true;
-  }
   // Only the playback clock crosses the channel each frame. The board
   // samples the same timeline even when a slow laptop clamps its step.
-  if (!frozen && (st.phase === 'flight' || st.phase === 'reveal')) {
+  if (!frozen && ['intro','flight','reveal','result'].includes(st.phase)) {
     sendLive({ type: 'frame', elapsed: st.phaseTime });
+  }
+  if (st.phase === 'summary' && Date.now() - liveSnapshot.at >= 5000) {
+    liveSnapshot = { ...liveSnapshot, at: Date.now() };
+    publishLiveSnapshot(liveSnapshot);
   }
   updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, st.charge / Math.max(1, st.preview.length)) : 0);
 

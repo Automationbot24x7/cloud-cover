@@ -8,7 +8,7 @@ const tau = Math.PI * 2;
 
 /** One instrument in logical screen units. Project each point on the
  * ground, including the ring, so a bank never floats above its wall. */
-export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v: Vec) => Vec = p => p) {
+export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v: Vec) => Vec = p => p, spectator = false) {
   if (s.phase !== 'aim') return;
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -73,7 +73,7 @@ export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v
     const y = origin.y < 202 ? origin.y + 60 : origin.y - 56;
     ctx.fillRect(origin.x-30,y-21,60,29);
     ctx.fillStyle = 'white';
-    ctx.fillText('YOU',origin.x,y);
+    ctx.fillText(spectator ? 'START' : 'YOU',origin.x,y);
   } else if (charged && s.live) {
     const m = project(s.marker), radius = s.level.cloudRadius;
     const edge = (a: number) => project({ x:s.marker.x + radius * Math.cos(a), y:s.marker.y + radius * Math.sin(a) });
@@ -111,7 +111,7 @@ export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v
     circle(m,13,ink);
     circle(m,8,color);
     circle(m,4,'white');
-    if (s.roundIndex < LIVE_READOUT_ROUNDS) {
+    if (!spectator && s.roundIndex < LIVE_READOUT_ROUNDS) {
       const {a,b} = s.level.crossing;
       const lane = Array.from({length:21},(_,i)=>project({x:a.x+(b.x-a.x)*i/20,y:a.y+(b.y-a.y)*i/20}));
       const {x,y} = readoutPosition(m, edge(0).x-m.x,s.touch,lane);

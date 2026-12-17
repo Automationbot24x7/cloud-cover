@@ -13,6 +13,7 @@ export interface ScoreEntry {
   at: number;
 }
 
+export const SHOT_KEY = 'cloudcover.shot.v1';
 const KEY = 'cloudcover.scores.v1';
 const CHANNEL = 'cloudcover';
 const MAX_ENTRIES = 500;
@@ -87,15 +88,18 @@ export function scoresToCsv(entries: ScoreEntry[]): string {
 export function saveScore(entry: ScoreEntry): number {
   const all = loadScores();
   all.push(entry);
-  all.sort((a, b) => b.score - a.score || a.at - b.at);
+  // Prioritise today's table before filling spare slots with older entries.
+  all.sort((a, b) => Number(sameDay(b.at, entry.at)) - Number(sameDay(a.at, entry.at)) ||
+    b.score - a.score || a.at - b.at);
   const trimmed = all.slice(0, MAX_ENTRIES);
+  if (!trimmed.includes(entry)) return 0;
   try {
     localStorage.setItem(KEY, JSON.stringify(trimmed));
   } catch {
-    // Storage full or blocked: the run still ends cleanly, the score is just not kept.
+    return 0;
   }
   notify();
-  return loadToday(entry.at).findIndex((e) => e.at === entry.at && e.name === entry.name) + 1;
+  return loadToday(entry.at).findIndex((e) => e.at === entry.at && e.name === entry.name && e.score === entry.score) + 1;
 }
 
 /** Remove today's scores and return the number removed. */
@@ -107,6 +111,9 @@ export function clearToday(now = Date.now()): number {
     if (removed > 0) localStorage.setItem(KEY, JSON.stringify(remaining));
   } catch {
     removed = 0;
+  }
+  if (removed) {
+    try { localStorage.removeItem(SHOT_KEY); } catch { /* Replay is optional. */ }
   }
   notify();
   return removed;

@@ -11,6 +11,16 @@ import {
   EPS,
 } from './geom';
 
+/** Extend the pointer direction to the specified charge range.
+ * Both the booth and player must use the same degenerate direction. */
+export function aimPoint(origin: Vec, aim: Vec, range: number): Vec {
+  const dx = aim.x - origin.x;
+  const dy = aim.y - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { x: origin.x + range, y: origin.y };
+  return { x: origin.x + (dx / len) * range, y: origin.y + (dy / len) * range };
+}
+
 /** Default throw options. */
 export const DEFAULT_THROW: ThrowOptions = {
   minRange: 60,
@@ -58,7 +68,7 @@ export function computeThrow(
     remaining = (remaining - moved) * options.bounceKeep;
     dir = reflect(dir, hit.normal);
   }
-  return { path, contacts, bounces: contacts.length, landing: path[path.length - 1], length: pathLength(path) };
+  return { target: { ...target }, path, contacts, bounces: contacts.length, landing: path[path.length - 1], length: pathLength(path) };
 }
 
 /** Compute the total length of a path. */

@@ -9,7 +9,7 @@ type Ctx = BaseAudioContext;
 const noiseCache = new WeakMap<Ctx, AudioBuffer>();
 
 /** Two seconds of white noise, made once per context. */
-function noiseBuffer(ctx: Ctx): AudioBuffer {
+export function noiseBuffer(ctx: Ctx): AudioBuffer {
   let buf = noiseCache.get(ctx);
   if (!buf) {
     buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
@@ -33,6 +33,10 @@ function env(ctx: Ctx, dest: AudioNode, t: number, peak: number, attack: number,
   g.connect(dest);
   return g;
 }
+
+// The two short steps, leap, dip and held high A also appear in the music.
+export const RESCUE = [69, 72, 79, 76, 81] as const;
+export const BANK_NOTES = [74, 77, 81, 84, 88] as const;
 
 interface ToneSpec {
   type?: OscillatorType;
@@ -109,6 +113,7 @@ export const hz = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
 export const voices = {
   /** The canister leaves the hand: a whip of air in the midrange over a short cloth-snap thump. */
   throw(ctx: Ctx, dest: AudioNode, t: number): void {
+    noise(ctx,dest,t,{type:'bandpass',freq:2600,to:720,q:0.85,peak:0.48,attack:0.003,decay:0.082});
     const src = ctx.createBufferSource();
     src.buffer = noiseBuffer(ctx);
     const f = ctx.createBiquadFilter();
@@ -117,7 +122,7 @@ export const voices = {
     f.frequency.setValueAtTime(350, t);
     f.frequency.exponentialRampToValueAtTime(1900, t + 0.065);
     f.frequency.exponentialRampToValueAtTime(450, t + 0.22);
-    src.connect(f).connect(env(ctx, dest, t, 1.4, 0.065, 0.155));
+    src.connect(f).connect(env(ctx, dest, t, 0.95, 0.047, 0.155));
     src.start(t, 0.3);
     src.stop(t + 0.26);
     tone(ctx, dest, t, { freq: 170, to: 65, glide: 0.055, peak: 0.22, decay: 0.07 });
@@ -125,19 +130,12 @@ export const voices = {
 
   /** Glancing hits tick. A square hit adds a much deeper knock under the ring. */
   bounce(ctx: Ctx, dest: AudioNode, t: number, index: number, strength = 1): void {
-    const pitch = 1 + index * 0.065;
-    tone(ctx, dest, t, { freq: 325, to: 115, glide: 0.04, peak: 0.29 * strength ** 2, attack: 0.001, decay: 0.087 });
-    tone(ctx, dest, t, { freq: 935 * pitch, peak: 0.105 * strength, attack: 0.001, decay: 0.14 });
-    noise(ctx, dest, t, { type: 'highpass', freq: 2500, peak: 0.45, attack: 0.001, decay: 0.005 });
-    for (const [f, p, d] of [
-      [1180, 0.9, 0.11],
-      [1740, 0.7, 0.08],
-      [2630, 0.5, 0.06],
-      [3890, 0.35, 0.04],
-    ] as const) {
-      const k = pitch * (0.98 + Math.random() * 0.04);
-      noise(ctx, dest, t, { type: 'bandpass', freq: f * k, q: 32, peak: p * strength, attack: 0.001, decay: d });
+    const fundamental = hz(BANK_NOTES[index]);
+    tone(ctx,dest,t,{freq:310,to:111,glide:0.04,peak:0.28*strength**2,attack:0.002,decay:0.10});
+    for (const [ratio, gain, decay] of [[1,0.21,0.29],[2.04,0.076,0.18],[3.32,0.033,0.10]]) {
+      tone(ctx,dest,t,{freq:fundamental*ratio,peak:gain*(0.52+0.48*strength),attack:0.002,decay});
     }
+    noise(ctx,dest,t,{type:'bandpass',freq:2130,q:1.1,peak:0.24*strength,attack:0.001,decay:0.04});
   },
 
   /** Smoke vents: a sub thump and a small pop, then turbulent gas that swells and rolls for two seconds. */
@@ -178,42 +176,19 @@ export const voices = {
     lfo.stop(t + 2.3);
   },
 
-  /** A sight line is cut by the cloud: a woody pop with a bright blip on top, climbing. */
+  /** The scanner gates shut in a series of short downward chirps. */
   block(ctx: Ctx, dest: AudioNode, t: number, step: number): void {
-    tone(ctx, dest, t, { type: 'triangle', freq: hz(76 + (step % 6) * 2), peak: 0.09, attack: 0.002, decay: 0.07 });
-    tone(ctx, dest, t, { freq: 2800 + step * 120, peak: 0.07, attack: 0.001, decay: 0.008 });
+    tone(ctx,dest,t,{type:'triangle',freq:1410-step*70,to:260,glide:0.034,peak:0.115,attack:0.002,decay:0.086});
+    noise(ctx,dest,t+0.015,{type:'bandpass',freq:1930,q:2,peak:0.13,attack:0.001,decay:0.03});
   },
 
-  /** "GO!": a swish into a wide, heavy A power chord with a pitch punch and a closing filter. */
+  /** Two soft spring-loaded footfalls leading into the run. */
   go(ctx: Ctx, dest: AudioNode, t: number): void {
-    noise(ctx, dest, t, { type: 'bandpass', freq: 400, to: 3000, q: 1.2, peak: 0.22, attack: 0.1, decay: 0.02 });
-    const h = t + 0.12;
-    noise(ctx, dest, h, { type: 'bandpass', freq: 2500, q: 1, peak: 0.35, attack: 0.001, decay: 0.015 });
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.Q.value = 1.5;
-    f.frequency.setValueAtTime(6500, h);
-    f.frequency.exponentialRampToValueAtTime(1100, h + 0.4);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, h);
-    g.gain.exponentialRampToValueAtTime(0.3, h + 0.005);
-    g.gain.setValueAtTime(0.3, h + 0.125);
-    g.gain.exponentialRampToValueAtTime(0.0001, h + 0.48);
-    f.connect(g).connect(saturator(ctx, dest, 1.8));
-    const punch = Math.pow(2, 3 / 12);
-    for (const n of [45, 52, 57]) {
-      for (const d of [-14, 0, 14]) {
-        const o = ctx.createOscillator();
-        o.type = 'sawtooth';
-        o.detune.value = d;
-        o.frequency.setValueAtTime(hz(n) * punch, h);
-        o.frequency.exponentialRampToValueAtTime(hz(n), h + 0.018);
-        o.connect(f);
-        o.start(h);
-        o.stop(h + 0.52);
-      }
+    for (const i of [0,1]) {
+      const at = t+i*0.16;
+      tone(ctx,dest,at,{freq:240+i*60,to:90,glide:0.07,peak:0.19,decay:0.23});
+      noise(ctx,dest,at,{type:'bandpass',freq:640,to:1260,peak:0.14,attack:0.006,decay:0.125});
     }
-    tone(ctx, dest, h, { freq: 55, peak: 0.4, attack: 0.005, decay: 0.45 });
   },
 
   /** Round result: from an alarm (0) through a shaky close call (1) to a bright perfect swell (3). */
@@ -246,22 +221,19 @@ export const voices = {
       }
       return;
     }
-    const chord = grade === 2 ? [69, 72, 76] : [72, 76, 79, 84, 88];
-    chord.forEach((n, i) => {
-      tone(ctx, dest, t + i * 0.07, { type: 'triangle', freq: hz(n), peak: 0.14, attack: 0.005, decay: 0.45 });
-      tone(ctx, dest, t + i * 0.07, { type: 'sine', freq: hz(n + 12), peak: 0.04, attack: 0.005, decay: 0.3 });
-    });
-    if (grade === 3) {
-      noise(ctx, dest, t, { type: 'highpass', freq: 6000, peak: 0.12, attack: 0.25, decay: 0.9 });
-      tone(ctx, dest, t, { type: 'sine', freq: hz(48), peak: 0.3, decay: 0.8 });
-    }
+    const chord = grade === 2 ? [57, 64] : [45, 64, 69, 72];
+    chord.forEach((n,i) => tone(ctx,dest,t+i*0.032,{type:'triangle',freq:hz(n),peak:0.115,attack:0.009,decay:0.68}));
   },
 
-  /** A runner reaches cover: a short bell that rises with each one, so a clean sweep sounds like a run up a scale. */
   safe(ctx: Ctx, dest: AudioNode, t: number, index: number): void {
-    const step = [0, 2, 4, 7, 12][Math.min(4, index)];
-    tone(ctx, dest, t, { type: 'triangle', freq: hz(84 + step), peak: index === 4 ? 0.135 : 0.105, attack: 0.002, decay: index === 4 ? 0.32 : 0.18 });
-    tone(ctx, dest, t, { freq: hz(96 + step), peak: 0.025, attack: 0.002, decay: 0.1 });
+    const note = RESCUE[index];
+    const last = index === RESCUE.length - 1;
+    tone(ctx,dest,t,{type:'triangle',freq:hz(note),peak:0.215,decay:last?0.66:0.31});
+    tone(ctx,dest,t,{freq:hz(note+12),peak:0.056,attack:0.003,decay:0.16});
+    if (last) {
+      for (const n of [57,64,72,76]) tone(ctx,dest,t,{freq:hz(n),peak:0.094,attack:0.016,decay:0.85});
+      noise(ctx,dest,t,{type:'bandpass',freq:1100,to:4100,q:1,peak:0.088,attack:0.09,decay:0.48});
+    }
   },
 
   /** A runner is spotted: a short, cutting sting. */
@@ -272,9 +244,22 @@ export const voices = {
 
   /** An answering flourish after the fifth bell on a perfect multi-bank. */
   encore(ctx: Ctx, dest: AudioNode, t: number): void {
-    [79, 84, 88, 91].forEach((note, i) => {
-      tone(ctx, dest, t + 0.08 + i * 0.074, { freq: hz(note), peak: 0.115, decay: 0.28 });
+    [76, 79, 81, 88].forEach((note, i) => {
+      tone(ctx, dest, t + 0.08 + i * 0.074, { freq: hz(note), peak: 0.083, decay: 0.28 });
     });
+  },
+
+  /** Only a confirmed new daily leader gets the two-part fanfare. */
+  record(ctx: Ctx, dest: AudioNode, t: number): void {
+    for (const [i,n] of RESCUE.entries()) {
+      const at = t + [0,0.116,0.232,0.348,0.58][i];
+      tone(ctx,dest,at,{type:'triangle',freq:hz(n),peak:0.23,decay:0.49});
+      tone(ctx,dest,at,{freq:hz(n-12),peak:0.14,decay:0.48});
+    }
+    for (const [i,n] of [45,64,69,73,76,81,88].entries()) {
+      tone(ctx,dest,t+0.88+i*0.043,{freq:hz(n),peak:0.15,attack:0.012,decay:1.4});
+    }
+    noise(ctx,dest,t+0.48,{type:'bandpass',freq:560,to:3400,peak:0.16,attack:0.4,decay:1.15});
   },
 
   /** Last-seconds clock tick. */
@@ -302,11 +287,8 @@ export const voices = {
 };
 
 
-/**
- * Charging tension: a fixed A drone (no pitch glide), with the rise carried by a resonant filter opening,
- * a chopper that speeds up, and an E+A fifth fading in for the last third. Returns live controls.
- */
-export function chargeVoice(ctx: Ctx, dest: AudioNode, t: number): { set(level: number, at: number): void; stop(at: number): void } {
+/** A pair of geared tones with a latch at each reversal. */
+export function chargeVoice(ctx: Ctx, dest: AudioNode, t: number) {
   const out = ctx.createGain();
   out.gain.setValueAtTime(0.0001, t);
   out.gain.exponentialRampToValueAtTime(0.05, t + 0.08);
@@ -325,43 +307,31 @@ export function chargeVoice(ctx: Ctx, dest: AudioNode, t: number): { set(level: 
   f.Q.value = 4.5;
   f.frequency.value = 160;
   f.connect(chop);
-  const oscs: OscillatorNode[] = [lfo];
-  for (const [n, d] of [
-    [33, -7],
-    [33, 7],
-    [45, -5],
-    [45, 5],
-  ] as const) {
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.value = hz(n);
-    o.detune.value = d;
-    o.connect(f);
-    o.start(t);
-    oscs.push(o);
-  }
-  const fifth = ctx.createGain();
-  fifth.gain.value = 0;
-  fifth.connect(out);
-  for (const n of [52, 57]) {
+  const gears = [1, 2.013].map(ratio => {
     const o = ctx.createOscillator();
     o.type = 'triangle';
-    o.frequency.value = hz(n);
-    o.connect(fifth);
+    o.frequency.value = 156*ratio;
+    o.connect(f);
     o.start(t);
-    oscs.push(o);
-  }
+    return { o, ratio };
+  });
+  let last = 1;
   return {
-    set(level, at) {
+    set(level: number, at: number, direction: number) {
       const k = Math.max(0, Math.min(1, level));
-      f.frequency.setTargetAtTime(160 + k * 2840, at, 0.04);
-      lfo.frequency.setTargetAtTime(4 + k * 14, at, 0.05);
-      fifth.gain.setTargetAtTime((Math.max(0, k - 0.7) / 0.3) * 0.6, at, 0.05);
+      if (direction !== last) {
+        tone(ctx,dest,at,{freq:last>0?810:335,to:last>0?335:810,glide:0.049,peak:0.12,decay:0.13});
+        last = direction;
+      }
+      for (const {o,ratio} of gears) o.frequency.setTargetAtTime((156+301*k)*ratio,at,0.018);
+      f.frequency.setTargetAtTime(670+k*1650,at,0.025);
+      lfo.frequency.setTargetAtTime(5+k*18,at,0.025);
     },
-    stop(at) {
+    stop(at: number) {
       out.gain.cancelScheduledValues(at);
       out.gain.setTargetAtTime(0.0001, at, 0.03);
-      for (const o of oscs) o.stop(at + 0.2);
+      lfo.stop(at + 0.2);
+      for (const {o} of gears) o.stop(at + 0.2);
     },
   };
 }

@@ -1,6 +1,6 @@
 import { chargeAt, retimeCharge, PRESS_BUFFER, TAP_SECONDS } from '../core/charge';
 import { flightPose, makeFlight } from '../core/flight';
-import { computeThrow } from '../core/throw';
+import { aimPoint, computeThrow } from '../core/throw';
 import { resolveRound } from '../core/resolution';
 import type { ThrowResult, Vec } from '../core/types';
 import { computeCoverage, crossingSamples } from '../core/vision';
@@ -23,6 +23,7 @@ export interface GameHooks {
   onTap?(): void;
   /** The canister has left the hand. */
   onThrow?(): void;
+  onLand?(timeLeft: number): void;
   /** The round has been scored. */
   onResult?(result: RoundResult): void;
   /** The last round is over. */
@@ -42,7 +43,7 @@ function mulberry(seed: number): () => number {
 }
 
 /** The puffs that make up one cloud: a dense core, a ring of billows and a few stray wisps. */
-function makePuffs(radius: number, seed: number): Puff[] {
+export function makePuffs(radius: number, seed: number): Puff[] {
   const rand = mulberry(seed);
   const puffs: Puff[] = [];
   const puff = (dx: number, dy: number, r: number, delay: number, sprite: number): void => {
@@ -159,19 +160,9 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.phaseTime = 0;
   }
 
-  /** A point `range` units from the thrower in the aimed direction. */
-  function aimPoint(range: number): Vec {
-    const t = state.level.thrower;
-    const dx = state.aim.x - t.x;
-    const dy = state.aim.y - t.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-6) return { x: t.x + range, y: t.y };
-    return { x: t.x + (dx / len) * range, y: t.y + (dy / len) * range };
-  }
-
   function refreshPreview(): void {
-    state.preview = computeThrow(state.level.thrower, aimPoint(THROW.maxRange), state.walls, THROW);
-    if (!state.charging) state.marker = aimPoint(THROW.minRange);
+    state.preview = computeThrow(state.level.thrower, aimPoint(state.level.thrower, state.aim, THROW.maxRange), state.walls, THROW);
+    if (!state.charging) state.marker = aimPoint(state.level.thrower, state.aim, THROW.minRange);
   }
 
   function loadRound(index: number): void {
@@ -232,14 +223,14 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     }
   }
 
-  function land(): void {
+  function land(delay: number): void {
     const thrown = state.thrown;
     if (!thrown) return;
     const level = state.level;
     state.resolution = resolveRound(level, state.walls, thrown, timeAtThrow, state.pro);
     state.puffs = makePuffs(level.cloudRadius, state.roundIndex * 977 + Math.round(thrown.landing.x * 3 + thrown.landing.y));
 
-    sfx.bloom();
+    sfx.bloom(delay);
     state.shake = 9;
     state.rings.push({
       x: thrown.landing.x,
@@ -252,6 +243,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     });
     burst(thrown.landing, 28, 420, COLOR.white, 4);
     setPhase('reveal');
+    hooks.onLand?.(timeAtThrow);
   }
 
   // Browser input and animation timestamps are monotonic seconds. Scripted
@@ -321,12 +313,12 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     const { power, direction } = chargeAt(now - cycleStart, THROW.minRange, top);
     state.charge = power;
     state.chargeDir = direction;
-    state.charged = power >= top ? state.preview : computeThrow(state.level.thrower, aimPoint(power), state.walls, THROW);
+    state.charged = power >= top ? state.preview : computeThrow(state.level.thrower, aimPoint(state.level.thrower, state.aim, power), state.walls, THROW);
     state.marker = state.charged.landing;
     state.live = computeCoverage(state.level.watchers, state.samples, state.walls, [
       { center: state.marker, radius: state.level.cloudRadius },
     ]);
-    chargeTone.set((power - THROW.minRange) / Math.max(1, top - THROW.minRange));
+    chargeTone.set((power - THROW.minRange) / Math.max(1, top - THROW.minRange), direction);
   }
 
   function update(dt: number, now = state.clock + dt): void {
@@ -370,7 +362,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
           state.timeLeft = 0;
           // Out of time: throw with whatever power is built, or a short lob if the button was never held.
           hooks.onTimeUp?.();
-          fire(state.charged ?? computeThrow(state.level.thrower, aimPoint(420), state.walls, THROW));
+          fire(state.charged ?? computeThrow(state.level.thrower, aimPoint(state.level.thrower, state.aim, 420), state.walls, THROW));
         } else if (state.charging) charge(now);
         break;
       }
@@ -379,48 +371,58 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
         const flight = state.flight;
         if (!flight) break;
         state.canister = flightPose(flight, state.phaseTime).point;
+        const first = flight.impacts[state.bouncesHeard]?.at ?? flight.duration;
         while (state.bouncesHeard < flight.impacts.length) {
           const hit = flight.impacts[state.bouncesHeard];
           if (state.phaseTime < hit.at) break;
-          sfx.bounce(state.bouncesHeard++, hit.strength);
+          const index = state.bouncesHeard++;
+          if (hit.at === first) sfx.bounce(index, hit.strength);
+          else sfx.bounce(index, hit.strength, hit.at-first);
           burst(hit.point, 14, 690 * hit.strength, COLOR.amber, 3.5, hit.normal);
           state.rings.push({ ...hit.point, life: 0.23, max: 0.23, from: 5, to: 50, color: COLOR.amber });
           state.shake = Math.max(state.shake, 5 * hit.strength);
         }
-        if (state.phaseTime >= flight.duration) land();
+        if (state.phaseTime >= flight.duration) land(flight.duration-first);
         break;
       }
 
       case 'reveal': {
         if (!state.resolution) break;
         const { coverage, runners, result, cloud } = state.resolution;
-        const sweep = (state.phaseTime - TIMING.sweepStart) / TIMING.sweepLength;
-        const due = Math.floor(Math.max(0, Math.min(1, sweep)) * Math.min(6, coverage.cloud));
-        while (state.blocksHeard < due) {
-          sfx.block(state.blocksHeard);
-          state.blocksHeard += 1;
+        // Usually exactly one event is due. During catch-up, give the
+        // audio clock the real intervals instead of stacking attacks.
+        const count = Math.min(6, coverage.cloud);
+        const blockAt = () => state.blocksHeard < count ?
+          TIMING.sweepStart + TIMING.sweepLength*(state.blocksHeard+1)/count : Infinity;
+        const goAt = TIMING.runStart-0.35;
+        const first = Math.min(blockAt(), goPlayed ? Infinity : goAt,
+          runners[outcomesPlayed]?.eventAt ?? TIMING.reveal);
+        while (state.phaseTime >= blockAt()) {
+          sfx.block(state.blocksHeard, blockAt()-first);
+          state.blocksHeard++;
         }
-        if (!goPlayed && state.phaseTime >= TIMING.runStart - 0.35) {
+        if (!goPlayed && state.phaseTime >= goAt) {
           goPlayed = true;
-          sfx.go();
+          sfx.go(goAt-first);
         }
         while (outcomesPlayed < runners.length && state.phaseTime >= runners[outcomesPlayed].eventAt) {
-          const { exposure, position } = runners[outcomesPlayed];
+          const { exposure, position, eventAt } = runners[outcomesPlayed];
           const last = outcomesPlayed === runners.length - 1;
           const color = exposure ? COLOR.coral : COLOR.mint;
           state.rings.push({ ...position, life: 0.32, max: 0.32, from: 10, to: last ? 74 : 43, color });
+          const play = exposure ? sfx.spotted : sfx.safe;
+          if (eventAt === first) play(outcomesPlayed);
+          else play(outcomesPlayed, eventAt-first);
           if (exposure) {
-            sfx.spotted(outcomesPlayed);
             burst(position, 10, 215, color, 3.2);
             state.shake = last ? 5 : 2;
           } else {
-            sfx.safe(outcomesPlayed);
             if (last) {
               const rare = result.grade === 3 && result.bounces >= 2;
               burst(state.level.crossing.b, 32, 400, rare ? COLOR.amber : color, 4);
               if (rare) {
                 for (const runner of runners) burst(runner.position, 9, 480, COLOR.amber, 4);
-                sfx.encore();
+                sfx.encore(eventAt-first);
               }
             }
           }
@@ -429,7 +431,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
         if (state.phaseTime >= TIMING.reveal) {
           state.results.push(result);
           state.score += result.points;
-          sfx.result(result.grade);
+          sfx.result(result.grade, TIMING.reveal-first);
           if (result.grade === 3) {
             // Perfect cover: make it feel like one.
             state.flash = 0.55;

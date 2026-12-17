@@ -559,36 +559,29 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: Retur
     ctx.rotate(heading + Math.PI/2 + pose.glance*0.5 + pose.tumble*4.4);
     if (running) ctx.rotate(pose.stride * 0.12);
     ctx.scale(1+pose.ready*0.14,1-pose.ready*0.24-pose.tumble*0.4);
-    ctx.fillStyle = DAY.slateBottom;
-    const tint = spotted ? COLOR.coral : CRESTS[i];
+    const tint = spotted ? COLOR.coral : pose.arrived ? '#00c699' : '#008aff';
     for (const side of [-1,1]) {
-      const swing = side*pose.stride*8;
-      ctx.fillStyle = DAY.ink;
-      ctx.fillRect(side*5-2,3+swing,4,10);
+      const swing = side*pose.stride*7;
       ctx.fillStyle = tint;
-      ctx.fillRect(side*(11+pose.cheer*3)-3,-3-swing-pose.cheer*(6+i),6,7);
+      ctx.fillRect(side*5-2,4+swing,5,8);
+      ctx.fillStyle = 'white';
+      ctx.fillRect(side*(10+pose.cheer*4)-2,-2-swing-pose.cheer*(6+i),4,7);
     }
     ctx.beginPath();
-    ctx.roundRect(-10,-11,20,22,6);
-    ctx.fillStyle = spotted ? COLOR.coral : pose.arrived ? '#008d79' : '#0661dd';
-    ctx.fill();
-    ctx.strokeStyle = DAY.ink;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-5,4);
-    ctx.lineTo(0,17+i);
-    ctx.lineTo(5,4);
+    ctx.roundRect(-10,-10,20,20,7);
     ctx.fillStyle = tint;
     ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0,-7,6,0,Math.PI*2);
-    ctx.fillStyle = DAY.ink;
-    ctx.fill();
-    ctx.strokeStyle = COLOR.amber;
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    ctx.fillStyle = COLOR.cyan;
-    ctx.fillRect(-2,-10,4,6);
+    ctx.fillStyle = CRESTS[i];
+    ctx.fillRect(-3,0,6,10);
+    ctx.beginPath();
+    ctx.roundRect(-9,-10,18,9,4);
+    ctx.fillStyle = '#041735';
+    ctx.fill();
+    ctx.fillStyle = spotted ? COLOR.coral : '#acffff';
+    for (const side of [-1,1]) ctx.fillRect(side*4-1.5,-8,3,spotted ? 2 : 5);
     ctx.restore();
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -653,12 +646,12 @@ function drawEffects(ctx: CanvasRenderingContext2D, state: GameState): void {
 }
 
 /** Draw one frame of the world. The context is already scaled to world units. */
-export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, reduced=false, hero=false): void {
+export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, reduced=false, hero=false, spectator=false): void {
   ctx.save();
   if (hero || (!reduced && state.resolution)) {
     const {a,b} = state.level.crossing;
     const k = hero || state.phase !== 'reveal' ? 1 : smooth((state.phaseTime-0.15)/0.87);
-    const zoom = 1 + (hero ? 0.93 : Math.min(0.63,324/(Math.abs(a.y-b.y)*0.5+78)-1))*k;
+    const zoom = 1 + (hero ? 0.93 : Math.min(spectator ? 0.94 : 0.63,324/(Math.abs(a.y-b.y)*0.5+78)-1))*k;
     ctx.fillStyle = DAY.skyTop;
     ctx.fillRect(0,0,1600,900);
     ctx.translate(800+(hero?300:0),450+(hero?0:18*k));
@@ -682,9 +675,10 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, red
   drawSweep(ctx, state);
   drawCloud(ctx, state);
 
+  if (!state.charging) drawAim(ctx,state,undefined,spectator);
   drawSquad(ctx, state, poses, false);
   drawSquad(ctx, state, poses, true);
-  drawAim(ctx,state);
+  if (state.charging) drawAim(ctx,state,undefined,spectator);
   if (state.flight && (state.phase === 'flight' || state.phase === 'reveal')) {
     drawFlight(ctx, state.flight, state.phaseTime + (state.phase === 'flight' ? 0 : state.flight.duration));
   }

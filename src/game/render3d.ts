@@ -217,17 +217,19 @@ export interface Renderer3D {
   stats(): { geometries: number; textures: number; programs: number };
 }
 
-// A wind courier has a single shutter eye in a brass rim, a swept
-// sail and two long spring legs. The tapered hull is the head and torso.
+// Rescue couriers. A split flight cap, a pair of soft lamps and little
+// swept ear fins keep their silhouette distinct from the single lens.
 function makeFigurine(overlay: boolean, index = 0) {
   const group = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   group.add(body);
   body.add(head);
-  head.position.y = 31;
-  const mats = [0xffba38, 0x0862e3, 0x081935, 0x60ffff, CRESTS[index]].map(color =>
-    new THREE.MeshStandardMaterial({color, roughness:0.34, metalness:0.21, transparent:overlay}));
-  const [brass, paint, joint, led, crest] = mats;
-  led.emissive.set(0x1cffff);
+  head.position.y = 33;
+  const mats = [0xf9fcff, 0x018bff, 0x041735, 0xafffff, CRESTS[index]].map(color =>
+    new THREE.MeshStandardMaterial({color, roughness:0.29, metalness:0.08, transparent:overlay}));
+  const [pearl, paint, joint, led, crest] = mats;
+  led.emissive.set(0x53ffff);
+  paint.emissive.set(0x0052bc);
+  crest.emissive.copy(crest.color).multiplyScalar(0.42);
   const add = (parent: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x:number,y:number,z:number) => {
     const mesh = new THREE.Mesh(geo,m);
     mesh.position.set(x,y,z);
@@ -236,38 +238,39 @@ function makeFigurine(overlay: boolean, index = 0) {
     parent.add(mesh);
     return mesh;
   };
-  const hull = add(head,new THREE.CylinderGeometry(11.6,6.2,21,8),paint,0,0,0);
-  hull.rotation.z = -0.12;
-  add(head,new THREE.CylinderGeometry(9,12,4,8),joint,1,12,0);
-  // Each sail has its own rake and length.
-  const sail = add(head,new THREE.ConeGeometry(5,18+index*1.7,3),crest,-4,18,0);
-  sail.scale.z = 0.54;
-  sail.rotation.z = 0.65 + index*0.12;
-  const eye = (r:number, length:number, x:number, m:THREE.Material) => {
-    const disk = add(head,new THREE.CylinderGeometry(r,r,length,20),m,x,3+(x-9)*0.25,0);
-    disk.rotation.z = -1.32;
-    return disk;
-  };
-  eye(10,6,9,brass);
-  eye(8.1,2,12,joint);
-  const iris = eye(5.8,2,13.2,led);
-  const pupil = eye(2.7,2,14.3,joint);
-  const legs = [], arms = [];
+  const shell = (x:number,y:number,z:number,r:number) => new RoundedBoxGeometry(x,y,z,2,r);
+  add(body,shell(13,14,14,5),pearl,0,19,0);
+  add(body,shell(6,11,13,2),paint,-7,20,0);
+  add(body,shell(15,4,16,2),crest,0,24,0);
+  add(head,shell(19,19,22,7),paint,0,0,0);
+  add(head,shell(14,3,6,1.4),crest,-1,9,0).rotation.z = 0.06;
+  const face = new THREE.Group();
+  head.add(face);
+  face.position.set(8,0,0);
+  face.rotation.z = 0.14;
+  add(face,shell(6,14,21,3),pearl,0,0,0);
+  add(face,shell(5,12,19.6,2.5),joint,1.2,0,0);
+  const smile = add(face,new THREE.TorusGeometry(1.88,0.43,6,12,2.26),led,3.85,-1.2,0);
+  smile.rotation.order = 'YXZ';
+  smile.rotation.y = Math.PI/2;
+  smile.rotation.z = Math.PI*1.5-1.13;
+  const legs = [], arms = [], eyes = [];
   for (const side of [-1,1]) {
+    eyes.push(add(face,new THREE.CapsuleGeometry(1.35,2.5,4,10),led,3.72,0.85,side*4.45));
+    const fin = add(head,shell(10,5,3,1.5),pearl,-2,0,10.55*side);
+    fin.rotation.z = -0.53;
     const leg = new THREE.Group(), arm = new THREE.Group();
     body.add(leg,arm);
-    leg.position.set(0,21,4.5*side);
-    arm.position.set(0,34,10*side);
-    add(leg,new THREE.CapsuleGeometry(2.7,13,3,7),joint,0,-9,0);
-    add(leg,new RoundedBoxGeometry(13,6,7,1,2),brass,2,-18,0);
-    add(arm,new THREE.CapsuleGeometry(2.7,10,3,7),paint,0,-7,0);
-    add(arm,new THREE.SphereGeometry(4,8,6),crest,0,-14,0);
-    add(head,new THREE.CylinderGeometry(3.1,4,13,8),joint,-9,-2,side*5);
-    add(head,new THREE.CylinderGeometry(3,3,2,8),led,-9,-9,side*5);
+    leg.position.set(0,15,4*side);
+    arm.position.set(0,21,8*side);
+    add(leg,new THREE.CapsuleGeometry(2.5,8,3,7),joint,0,-5,0);
+    add(leg,shell(11,6,7,2.6),paint,1,-12,0);
+    add(arm,new THREE.CapsuleGeometry(2.4,6,3,7),pearl,0,-4,0);
+    add(arm,shell(6,7,6,3),paint,0,-9,0);
     legs.push(leg);
     arms.push(arm);
   }
-  return { group, body, head, iris, pupil, mats, legs, arms };
+  return { group, body, head, smile, eyes, mats, legs, arms };
 }
 type Figurine = ReturnType<typeof makeFigurine>;
 
@@ -505,7 +508,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   let laneMesh: THREE.Mesh | null = null;
   let thrower: THREE.Group | null = null;
   let throwerArrow: THREE.Object3D | null = null;
-  let throwerFigure: Figurine | null = null;
+  // Reparent the same painted figure before the previous level is retired.
+  const throwerFigure = makeFigurine(false);
   const rigs: WatcherRig[] = [];
   const lifts: THREE.Mesh[] = [];
   let deckTrim: THREE.MeshStandardMaterial;
@@ -690,7 +694,6 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     ringGlow.rotation.x = -Math.PI / 2;
     ringGlow.position.y = 6.5;
     thrower.add(ringGlow);
-    throwerFigure = makeFigurine(false);
     const figure = throwerFigure.group;
     figure.position.y = 6;
     figure.scale.setScalar(1.3);
@@ -1020,7 +1023,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   // depth between runners, including inside the blocking volume.
   let depthCleared = false;
   const runners: { fig: Figurine; shadow: THREE.Mesh; halo: THREE.Mesh }[] = [];
-  const runnerScale = 1.03;
+  const runnerScale = 0.96;
   for (let i = 0; i < 5; i++) {
     const fig = makeFigurine(true, i);
     fig.group.traverse(node => {
@@ -1178,14 +1181,12 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const t = state.level.thrower;
       const aimAngle = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
       throwerArrow.rotation.y = -aimAngle;
-      if (throwerFigure) {
-        const pull = state.charging ? 0.35 + 0.65 * state.charge / Math.max(1, state.preview.length) : 0;
-        throwerFigure.group.rotation.y = -aimAngle;
-        throwerFigure.body.rotation.z = pull * 0.27;
-        throwerFigure.body.scale.y = 1 - pull * 0.14;
-        throwerFigure.arms[0].rotation.z = -pull * 1.55;
-        throwerFigure.arms[1].rotation.z = pull * 0.85;
-      }
+      const pull = state.charging ? 0.35 + 0.65 * state.charge / Math.max(1, state.preview.length) : 0;
+      throwerFigure.group.rotation.y = -aimAngle;
+      throwerFigure.body.rotation.z = pull * 0.27;
+      throwerFigure.body.scale.y = 1 - pull * 0.14;
+      throwerFigure.arms[0].rotation.z = -pull * 1.55;
+      throwerFigure.arms[1].rotation.z = pull * 0.85;
       throwerArrow.visible = aiming || state.phase === 'intro';
     }
   }
@@ -1346,8 +1347,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.head.rotation.y = p.glance + (hero ? 0.44 : 0);
       r.fig.head.rotation.z = p.spotted ? 0.32 : p.cheer*0.22;
       const blink = (state.clock+i*0.46+0.8)%3.1;
-      r.fig.pupil.visible = !p.spotted;
-      r.fig.iris.scale.x = p.spotted ? 0.18 : blink < 0.09 ? 0.33 : 1;
+      r.fig.smile.visible = !p.spotted;
+      for (const eye of r.fig.eyes) {
+        eye.scale.y = p.spotted || blink < 0.09 ? 0.17 : 1;
+        eye.rotation.x = p.cheer*0.22*Math.sign(eye.position.z);
+      }
       r.fig.body.rotation.x = p.spotted ? Math.sin(fall*Math.PI)*1.36 : p.cheer*(2-i)*0.11;
       const stride = p.stride;
       r.fig.body.scale.y = 1 - 0.18 * p.ready + (i<2 ? -0.08 : 0.055)*p.cheer;
@@ -1365,11 +1369,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.arms[1].rotation.x = -0.22 - p.cheer * (i%3 ? 2.12 : 0.95);
       const opacity = p.spotted || p.arrived || hero ? 1 : hidden ? 0.81 : 1;
       for (const m of r.fig.mats) m.opacity = opacity;
-      r.fig.mats[0].color.set(p.spotted ? 0xffc2c7 : 0xffb326);
-      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : p.arrived ? 0x00b984 : 0x0761df);
+      r.fig.mats[0].color.set(p.spotted ? 0xffc2c7 : 0xf9fcff);
+      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : p.arrived ? 0x00b984 : 0x018bff);
       r.fig.mats[4].color.set(p.spotted ? 0xff9c9f : CRESTS[i]);
       r.fig.mats[3].emissiveIntensity = p.spotted ? 0 : hidden && !p.arrived ? 2.3 : 1.2;
-      r.fig.mats[1].emissive.set(hidden && p.running && !hero ? 0x046aa7 : 0);
+      r.fig.mats[1].emissive.set(p.spotted ? 0x740913 : p.arrived ? 0x006842 : 0x0052bc);
       r.shadow.position.copy(at({ x: p.x + 3, y: p.y + 4 }, p.running || p.spotted ? 2.5 : 6+raised));
       // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
       r.halo.visible = show && (p.spotted || p.last || p.arrived);

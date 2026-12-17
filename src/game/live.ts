@@ -1,18 +1,22 @@
 import type { Flight } from '../core/flight';
-import { SQUAD_SIZE, type RoundResolution } from '../core/resolution';
+import { LIVE_READOUT_ROUNDS } from './state';
+import { SQUAD_SIZE, type RoundResult, type RoundResolution } from '../core/resolution';
 import type { Cloud, SightLine, Vec } from '../core/types';
 
+export interface Receipt { name: string; rank: number; at: number; record: boolean; highlight: boolean }
+export interface AimSample { aim: Vec; charge: number; direction: 1 | -1; left: number }
 export type LiveMessage =
-  | { type: 'round'; index: number; total: number; levelId: string }
-  | { type: 'aim'; marker: Vec; charging: boolean; ratio: number | null }
+  | { type: 'commit'; receipt: Receipt | null }
+  | { type: 'round'; index: number; total: number; levelId: string; leader?: number | null; intro?: boolean; practice?: boolean }
+  | { type: 'aim'; marker: Vec; charging: boolean; ratio: number | null; sample?: AimSample }
   | { type: 'flight'; marker: Vec; flight?: Flight }
   | { type: 'frame'; elapsed: number }
   | { type: 'cloud'; center: Vec; radius: number; resolution?: RoundResolution }
   | { type: 'result'; ratio: number; grade: 0 | 1 | 2 | 3; saved: number; points: number; score: number }
-  | { type: 'summary'; score: number; saved: number; squad: number }
+  | { type: 'summary'; practice?: boolean; score: number; saved: number; squad: number }
   | { type: 'idle' };
 
-export type LiveStatus = 'idle' | 'aiming' | 'flying' | 'result' | 'summary';
+export type LiveStatus = 'intro' | 'crossing' | 'idle' | 'aiming' | 'flying' | 'result' | 'summary';
 
 export interface LiveResult {
   ratio: number;
@@ -24,6 +28,12 @@ export interface LiveResult {
 
 export interface LiveView {
   status: LiveStatus;
+  sample: AimSample | null;
+  leader: number | null;
+  results: RoundResult[];
+  practice: boolean;
+  entry: 'pending' | 'failed' | 'saved';
+  receipt: Receipt | null;
   roundIndex: number | null;
   roundTotal: number;
   levelId: string | null;
@@ -84,6 +94,19 @@ function isLine(line: SightLine): boolean {
     ['open', 'cloud', 'wall'].includes(line.state);
 }
 
+function isSample(value: unknown): boolean {
+  const s = value as Partial<AimSample> | null;
+  return !!s && isVec(s.aim) && Number.isFinite(s.charge) &&
+    (s.direction === 1 || s.direction === -1) && Number.isFinite(s.left);
+}
+
+function isReceipt(value: unknown): boolean {
+  const r = value as Partial<Receipt> | null;
+  return value === null || (!!r && typeof r.name === 'string' && /^[A-Z]{3}$/.test(r.name) &&
+    Number.isInteger(r.rank) && r.rank! > 0 && Number.isFinite(r.at) &&
+    typeof r.record === 'boolean' && typeof r.highlight === 'boolean');
+}
+
 function isResolution(value: unknown): value is RoundResolution {
   const round = value as Partial<RoundResolution> | null;
   return !!round?.cloud && isVec(round.cloud.center) && Number.isFinite(round.cloud.radius) &&
@@ -100,10 +123,12 @@ function isLiveMessage(value: unknown): value is LiveMessage {
   if (typeof value !== 'object' || value === null) return false;
   const message = value as Record<string, unknown>;
   switch (message.type) {
+    case 'commit': return isReceipt(message.receipt);
     case 'round':
-      return Number.isInteger(message.index) && Number.isInteger(message.total) && typeof message.levelId === 'string';
+      return Number.isInteger(message.index) && Number.isInteger(message.total) && typeof message.levelId === 'string' &&
+        (message.leader == null || Number.isFinite(message.leader));
     case 'aim':
-      return isVec(message.marker) && typeof message.charging === 'boolean' &&
+      return (message.sample === undefined || isSample(message.sample)) && isVec(message.marker) && typeof message.charging === 'boolean' &&
         (message.ratio === null || (typeof message.ratio === 'number' && Number.isFinite(message.ratio)));
     case 'flight':
       return isVec(message.marker) && (message.flight === undefined || isFlight(message.flight));
@@ -141,7 +166,10 @@ function isLiveView(value: unknown): value is LiveView {
     typeof result.points === 'number' && Number.isFinite(result.points) &&
     typeof result.score === 'number' && Number.isFinite(result.score));
   const cloud = view.cloud;
-  return (view.status === 'idle' || view.status === 'aiming' || view.status === 'flying' || view.status === 'result' || view.status === 'summary') &&
+  return (view.leader === null || Number.isFinite(view.leader)) &&
+    (view.sample === null || isSample(view.sample)) && isReceipt(view.receipt) &&
+    Array.isArray(view.results) && view.results.every(r => r && Number.isFinite(r.points)) &&
+    (view.status === 'intro' || view.status === 'crossing' || view.status === 'idle' || view.status === 'aiming' || view.status === 'flying' || view.status === 'result' || view.status === 'summary') &&
     (view.roundIndex === null || (typeof view.roundIndex === 'number' && Number.isFinite(view.roundIndex))) &&
     typeof view.roundTotal === 'number' && Number.isFinite(view.roundTotal) &&
     (view.levelId === null || typeof view.levelId === 'string') &&
@@ -160,6 +188,12 @@ function isLiveView(value: unknown): value is LiveView {
 export function initialLiveView(at = 0): LiveView {
   return {
     status: 'idle',
+    sample: null,
+    leader: null,
+    results: [],
+    practice: false,
+    entry: 'pending',
+    receipt: null,
     roundIndex: null,
     roundTotal: 0,
     levelId: null,
@@ -185,7 +219,13 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
   if (message.type === 'round') {
     return {
       ...view,
-      status: 'aiming',
+      status: message.intro ? 'intro' : 'aiming',
+      practice: !!message.practice,
+      leader: message.leader ?? null,
+      sample: null,
+      entry: 'pending',
+      receipt: null,
+      results: message.index === 0 ? [] : view.results,
       roundIndex: message.index,
       roundTotal: message.total,
       levelId: message.levelId,
@@ -210,12 +250,13 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
       status: 'aiming',
       marker: { ...message.marker },
       charging: message.charging,
-      ratio: message.charging ? message.ratio : null,
+      sample: message.sample ?? null,
+      ratio: message.charging && (view.roundIndex ?? 0) < LIVE_READOUT_ROUNDS ? message.ratio : null,
       at,
     };
   }
   if (message.type === 'frame') {
-    return view.status === 'flying' ? { ...view, elapsed: message.elapsed, at } : view;
+    return ['intro','flying','crossing','result'].includes(view.status) ? { ...view, elapsed: message.elapsed, at } : view;
   }
   if (message.type === 'flight') {
     return { ...view, status: 'flying', marker: { ...message.marker }, flight: message.flight ?? null,
@@ -224,7 +265,7 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
   if (message.type === 'cloud') {
     return {
       ...view,
-      status: 'flying',
+      status: 'crossing',
       cloud: message.resolution?.cloud ?? { center: { ...message.center }, radius: message.radius },
       resolution: message.resolution ?? null,
       landedAt: at,
@@ -243,15 +284,22 @@ export function reduceLive(view: LiveView, message: LiveMessage, at = view.at): 
       charging: false,
       ratio: result.ratio,
       lastResult: result,
+      elapsed: 0,
+      results: view.resolution ? [...view.results, view.resolution.result] : view.results,
       totalScore: message.score,
       saved: view.saved + result.saved,
       squad: view.squad + SQUAD_SIZE,
       at,
     };
   }
+  if (message.type === 'commit') {
+    if (view.status !== 'summary' || view.entry !== 'pending') return view;
+    return { ...view, at, entry: message.receipt ? 'saved' : 'failed', receipt: message.receipt };
+  }
   return {
     ...view,
     status: 'summary',
+    practice: message.practice ?? view.practice,
     charging: false,
     ratio: view.ratio,
     totalScore: message.score,

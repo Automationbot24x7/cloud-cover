@@ -1,7 +1,3 @@
-import { registerServiceWorker } from './pwa';
-import { gradeFor, GRADE_LABEL } from './core/resolution';
-import { LIVE_READOUT_ROUNDS, SQUAD_SIZE, TIMING } from './game/state';
-import { showBanks, showTally } from './game/tally';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
@@ -10,239 +6,177 @@ import '@fontsource/barlow/500.css';
 import './style.css';
 import './board.css';
 
-import { LEVELS } from './game/levels';
-import { dayKey, isProRound, mapOfTheDay, parFor, todaysRun } from './game/run';
+import { chainName, chase, mastery } from './core/competition';
+import { GRADE_LABEL } from './core/resolution';
 import { renderBoardRows } from './game/boardRows';
-import { loadToday, onScoresChanged } from './game/store';
-import {
-  initialLiveView,
-  onLive,
-  onLiveSnapshot,
-  reduceLive,
-  requestLiveSnapshot,
-  type LiveMessage,
-  type LiveView,
-} from './game/live';
+import { LEVELS } from './game/levels';
+import { initialLiveView, onLive, onLiveSnapshot, reduceLive, requestLiveSnapshot, type LiveView } from './game/live';
+import { prepareDeck } from './game/render';
+import { loadShot, replayLoop } from './game/replay';
+import { dayKey, isProRound, parFor, todaysRun } from './game/run';
 import { drawSpectator } from './game/spectator';
+import { LIVE_READOUT_ROUNDS, TIMING } from './game/state';
+import { loadToday, onScoresChanged } from './game/store';
+import { showTally } from './game/tally';
+import { registerServiceWorker } from './pwa';
 
-const ROWS = 10;
-const list = document.getElementById('board') as HTMLOListElement;
-const foot = document.getElementById('board-foot') as HTMLElement;
-const canvas = document.getElementById('live-canvas') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-const attractCard = document.getElementById('attract-card') as HTMLElement;
-const dailyMap = document.getElementById('daily-map') as HTMLElement;
-const liveRound = document.getElementById('live-round') as HTMLElement;
-const liveMap = document.getElementById('live-map') as HTMLElement;
-const liveStatus = document.getElementById('live-status') as HTMLElement;
-const liveTotal = document.getElementById('live-total') as HTMLElement;
-const liveHidden = document.getElementById('live-hidden') as HTMLElement;
-const liveTally = document.getElementById('live-tally') as HTMLElement;
-const banks = document.getElementById('live-banks') as HTMLElement;
-const helmets = liveTally.querySelector('.tally-icons')!.children;
-const tallyLabel = liveTally.querySelector<HTMLElement>('.tally-label')!;
-const livePercent = document.getElementById('live-percent') as HTMLElement;
-const liveResult = document.getElementById('live-result') as HTMLElement;
-const resultGrade = document.getElementById('result-grade') as HTMLElement;
-const resultSafe = document.getElementById('result-safe') as HTMLElement;
-const resultPoints = document.getElementById('result-points') as HTMLElement;
-const liveSummary = document.getElementById('live-summary') as HTMLElement;
-const dailyPar = document.getElementById('daily-par') as HTMLElement;
-const callout = document.getElementById('live-callout') as HTMLElement;
-let calloutTimer: number | undefined;
-let newest = 0;
-let view = initialLiveView();
-let animationFrame: number | undefined;
-let expiryTimer: number | undefined;
+const el = (id: string) => document.getElementById(id)!;
+const fmt = (n:number) => n.toLocaleString('en-US');
+function put(id: string, value: string) {
+  const node = el(id);
+  if (node.textContent !== value) node.textContent = value;
+}
+const canvas = el('live-canvas') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d', {alpha:false})!;
+const studio = el('studio');
+const tally = el('live-tally');
+const icons = tally.querySelector('.tally-icons')!.children;
+const label = tally.querySelector<HTMLElement>('.tally-label')!;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let live = initialLiveView();
+let date = dayKey();
+let par = parFor(todaysRun(LEVELS, date));
+let replay = replayLoop(loadShot());
+let replayStart = performance.now();
+let table = '';
+let prior = '';
 
-/** Redraw the board from local storage. The newest entry flashes once. */
-function paintScores(): void {
+function scores() {
   const entries = loadToday();
-  const latest = entries.reduce((max, e) => Math.max(max, e.at), 0);
-  renderBoardRows(list, entries, ROWS, latest !== newest ? latest : undefined);
-  newest = latest;
-  foot.textContent = entries.length
-    ? `${entries.length} run${entries.length === 1 ? '' : 's'} today`
-    : 'Waiting for the first run';
-}
-
-/** Redraws the attract card using today's map. */
-function paintAttract(): void {
-  dailyMap.textContent = mapOfTheDay(LEVELS, dayKey()).title;
-  dailyPar.textContent = `TODAY'S PAR ${parFor(todaysRun(LEVELS, dayKey())).toLocaleString('en-US')}`;
-}
-
-/** Flash a broadcast-style callout over the live map so the queue reacts. */
-function flashCallout(text: string, tone: 'gold' | 'mint' | 'cyan'): void {
-  callout.textContent = text;
-  callout.dataset.tone = tone;
-  callout.hidden = false;
-  callout.style.animation = 'none';
-  void callout.offsetWidth;
-  callout.style.animation = '';
-  if (calloutTimer !== undefined) window.clearTimeout(calloutTimer);
-  calloutTimer = window.setTimeout(() => (callout.hidden = true), 2600);
-}
-
-/** Pick the callout a message deserves, if any: new #1 beats on pace beats a clean sweep. */
-function calloutFor(message: LiveMessage, next: LiveView): void {
-  const best = loadToday().reduce((max, e) => Math.max(max, e.score), 0);
-  if (message.type === 'summary') {
-    const par = parFor(todaysRun(LEVELS, dayKey()));
-    if (message.score > best && message.score > 0) flashCallout('NEW #1 TODAY', 'gold');
-    else if (message.score >= par) flashCallout('BEAT PAR', 'mint');
-    return;
+  const rows = entries.slice(0,10);
+  const stamp = live.receipt?.at;
+  const key = JSON.stringify([rows,stamp]);
+  if (key !== table) {
+    table = key;
+    renderBoardRows(el('board'), rows, 10, stamp);
   }
-  if (message.type === 'round' && isProRound(message.index, message.total)) flashCallout('PRO ROUND', 'cyan');
-  if (message.type !== 'result') return;
-  const done = (next.roundIndex ?? 0) + 1;
-  const total = Math.max(1, next.roundTotal);
-  if (best > 0 && done < total && next.totalScore > (best * done) / total) flashCallout('ON PACE FOR #1', 'gold');
-  else if (message.saved >= 5) flashCallout('CLEAN SWEEP 5/5', 'mint');
+  put('board-foot', entries.length ? entries.length + (entries.length === 1 ? ' RUN TODAY' : ' RUNS TODAY') : 'SET THE FIRST SCORE');
 }
 
-/** Cancels the live map animation when there is no active run. */
-function stopAnimation(): void {
-  if (animationFrame === undefined) return;
-  window.cancelAnimationFrame(animationFrame);
-  animationFrame = undefined;
+function refresh() {
+  date = dayKey();
+  par = parFor(todaysRun(LEVELS, date));
+  replay = replayLoop(loadShot(date));
+  replayStart = performance.now();
+  scores();
 }
 
-/** Returns the board to its idle attract card and stops live map work. */
-function showAttract(): void {
-  stopAnimation();
-  if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
-  expiryTimer = undefined;
-  view = initialLiveView(Date.now());
-  attractCard.hidden = false;
-  liveRound.textContent = 'WAITING FOR THE NEXT RUN';
-  liveMap.textContent = '';
-  liveStatus.textContent = 'NEXT UP';
-  liveTotal.textContent = '0';
-  // No score panel while nobody is playing: "TOTAL SCORE 0" beside "WAITING" reads as broken.
-  (liveTotal.parentElement as HTMLElement).hidden = true;
-  liveHidden.hidden = true;
-  banks.hidden = true;
-  liveTally.hidden = true;
-  liveResult.hidden = true;
-  liveSummary.hidden = true;
-  paintAttract();
+function receive(view: LiveView) {
+  const previous = live;
+  live = view;
+  if (live.status === 'idle' && previous.status !== 'idle') refresh();
+  else if (live.receipt?.at !== previous.receipt?.at) scores();
 }
 
-/** Draws the live arena until a message arrives or the feed expires. */
-function drawLive(clock: number): void {
-  animationFrame = undefined;
-  if (view.status === 'idle') return;
-  if (Date.now() - view.at >= 20_000) {
-    showAttract();
-    return;
+function summary(v: LiveView) {
+  const receipt = v.receipt;
+  const stats = mastery(v.results);
+  const record = v.leader !== null && v.totalScore > v.leader;
+  const label = v.practice ? 'RUN COMPLETE' : receipt ? receipt.record ? 'NEW HIGH SCORE' : 'SCORE SAVED' :
+    v.entry === 'failed' ? 'SCORE NOT SAVED' : record ? 'NEW HIGH SCORE' : 'RUN COMPLETE';
+  put('finish-label', label);
+  put('headline', v.practice ? 'UNRANKED' : receipt ? receipt.name + '   ·   #' + receipt.rank + ' TODAY' :
+    v.entry === 'failed' ? 'UNRANKED' : 'ENTER YOUR TAG');
+  el('finish').dataset.saved = String(!!receipt);
+  put('finish-score', fmt(v.totalScore));
+  put('finish-stats', v.saved + '/' + v.squad + ' SAFE   ·   ' + stats.perfect + ' PERFECT   ·   ' + 'BEST CHAIN   ' + stats.chain + (stats.chain === 1 ? ' BANK' : ' BANKS'));
+  put('finish-best', receipt?.highlight ? 'SHOT OF THE DAY   /   ' + receipt.name :
+    stats.best ? 'BEST THROW   /   ' + LEVELS.find(l=>l.id===stats.best?.levelId)?.title + '   ·   ' + fmt(stats.best.points) + ' POINTS' : '');
+}
+
+function draw(now: number) {
+  requestAnimationFrame(draw);
+  if (live.status !== 'idle' && Date.now()-live.at >= 20000) receive(initialLiveView());
+  const idle = live.status === 'idle';
+  const highlight = idle && replay.tag;
+  const v = idle ? replay.sample((now-replayStart)/1000) : live;
+  const level = LEVELS.find(l => l.id === v.levelId);
+  if (!level) return;
+  const index = v.roundIndex ?? 0;
+  const pro = isProRound(index, v.roundTotal);
+  const end = v.status === 'summary';
+  const result = v.lastResult;
+  const t = v.elapsed ?? 0;
+  const crossing = v.status === 'crossing';
+  const banks = v.flight?.impacts.filter(hit=>crossing || result || t >= hit.at).length ?? 0;
+  const phase = end ? 'FINISH' : result ? GRADE_LABEL[result.grade] : crossing ?
+    t < TIMING.runStart ? 'CLOUD DOWN' : 'CROSSING' : v.status === 'flying' ? 'IN FLIGHT' :
+    v.status === 'intro' ? 'GET READY' : v.charging ? 'CHARGING' : 'AIMING';
+  const key = [idle,replay.tag,index,phase,v.entry,level.id,pro,v.practice,v.receipt?.at].join('/');
+  if (key !== prior) {
+    prior = key;
+    studio.dataset.mode = idle ? 'replay' : 'live';
+    studio.dataset.final = String(pro);
+    put('mode', idle ? replay.tag ? 'SHOT OF THE DAY' : 'HOUSE DEMO' : v.practice ? 'PRACTICE' : 'LIVE');
+    put('live-round', idle ? replay.tag ?? 'CLOUD COVER' : end ? 'CLOUD COVER' :
+      pro ? 'FINAL   /   1.5X' : 'ROUND ' + (index+1) + '/' + v.roundTotal);
+    put('live-map', end ? '' : level.title);
+    put('live-status', phase);
+    el('finish').hidden = !end;
+    el('live-canvas').hidden = end;
+    tally.hidden = end;
+    if (end) summary(v);
   }
-  const level = LEVELS.find((candidate) => candidate.id === view.levelId);
-  if (!level) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    return;
+  const done = result ? index+1 : index;
+  const remaining = v.roundTotal-done;
+  const race = chase(v.totalScore, v.leader, remaining, isProRound(v.roundTotal-1,v.roundTotal),
+    result ? 1 : (v.sample?.left ?? level.seconds)/level.seconds);
+  put('score-label', highlight ? 'THROW SCORE' : idle ? "TODAY'S PAR" : end ? 'FINAL SCORE' : 'RUN SCORE');
+  put('live-total', fmt(highlight ? replay.result.points : idle ? par : v.totalScore));
+  put('gap', highlight ? chainName(replay.result.bounces) : idle ? 'ONE THROW. FIVE LIVES.' : v.practice ? 'UNRANKED' : v.receipt ? v.receipt.name + '   /   #' + v.receipt.rank + ' TODAY' :
+    v.entry === 'failed' ? 'UNRANKED' : race.target === null ? 'FIRST RUN' :
+    race.outOfReach && remaining > 0 ? '#1 OUT OF REACH' :
+    race.need ? fmt(race.need) + ' TO TAKE #1' : 'PAST THE RECORD');
+  put('target-line', highlight ? (replay.result.pro ? 'FINAL   /   1.5X POINTS' : 'PERFECT COVER') : idle ? 'HIDE THE CROSSING' : v.practice ? 'PRACTICE RUN' :
+    v.receipt?.rank === 1 ? 'NEXT TARGET   '+fmt(v.totalScore+1) : race.outOfReach && remaining > 0 ?
+    fmt(race.need)+' TO TAKE #1' : race.target !== null ? 'TARGET   ' + fmt(race.target) : 'PAR   ' + fmt(par));
+  let call = '';
+  let last = false;
+  if (end) {
+    const m = mastery(v.results);
+    call = m.perfect === v.roundTotal ? 'PERFECT RUN' : v.practice ? v.saved + ' SAFE' :
+      v.totalScore >= par ? (v.totalScore === par ? 'ON PAR' : fmt(v.totalScore-par)+' ABOVE PAR') : fmt(par-v.totalScore)+' BELOW PAR';
+  } else {
+    const poses = drawSpectator(ctx,level,v,now/1000,reduced.matches);
+    showTally(tally,icons,label,poses,banks);
+    last = poses.some(p=>p.last);
+    if ((!crossing && !result) || (crossing && t < TIMING.runStart)) label.textContent = 'SQUAD';
+    if (result) call = Math.round(result.ratio*100)+'% HIDDEN   /   +'+fmt(result.points);
+    else if (last) call = 'ONE RUNNER LEFT';
+    else if (crossing && t >= TIMING.runStart) {
+      const out = poses.filter(p=>p.spotted).length;
+      call = out ? out+' OUT' : poses.every(p=>p.arrived) ? (banks >= 2 ? chainName(banks)+'   /   PERFECT' : 'ALL FIVE SAFE') : 'CROSS THE GAP';
+    } else if (banks) call = chainName(banks);
+    else if (crossing) call = 'HOLD YOUR BREATH';
+    else if (idle && v.status === 'intro') call = 'WATCH THE THROW';
+    else if (v.status === 'flying') call = 'CLOUD ON THE WAY';
+    else if (v.charging && index < LIVE_READOUT_ROUNDS && v.ratio !== null) call = Math.round(v.ratio*100)+'% HIDDEN';
+    else if (race.outOfReach) call = v.saved+' SAFE   /   '+mastery(v.results).perfect+' PERFECT';
+    else if (pro && race.need) call = v.sample ? Math.ceil(v.sample.left)+'s   /   FINAL THROW' : 'FINAL THROW';
+    else call = (v.sample ? Math.ceil(v.sample.left)+'s   /   ' : '') + (pro ? '1.5X POINTS' : 'HIDE THE SQUAD');
   }
-  const poses = drawSpectator(ctx, level, view, clock / 1000);
-  showBanks(banks, view.status === 'flying' ? view.flight : null,
-    (view.elapsed ?? 0) + (view.cloud ? view.flight?.duration ?? 0 : 0));
-  if (view.status === 'flying' && view.resolution && (view.elapsed ?? 0) >= TIMING.runStart - 0.2) {
-    liveTally.hidden = false;
-    showTally(liveTally, helmets, tallyLabel, poses, view.resolution.result.bounces);
-  }
-  animationFrame = window.requestAnimationFrame(drawLive);
+  put('call',call);
+  const flags = el('call').dataset;
+  if (flags.last !== String(last)) flags.last = String(last);
+  if (flags.tight !== String(call.length > 22)) flags.tight = String(call.length > 22);
 }
 
-/** Starts the map animation once while a live view is active. */
-function startAnimation(): void {
-  if (animationFrame !== undefined || view.status === 'idle') return;
-  animationFrame = window.requestAnimationFrame(drawLive);
+function fit() {
+  const unit = Math.min(innerWidth/1600, innerHeight/900);
+  document.documentElement.style.setProperty('--u', unit+'px');
+  const scale = Math.min(1, unit*0.76*devicePixelRatio);
+  canvas.width = Math.round(1600*scale);
+  canvas.height = Math.round(900*scale);
+  ctx.setTransform(canvas.width/1600,0,0,canvas.height/900,0,0);
 }
-
-/** Schedules the idle transition without polling while the game window is closed. */
-function scheduleExpiry(): void {
-  if (expiryTimer !== undefined || view.status === 'idle') return;
-  const delay = Math.max(0, view.at + 20_000 - Date.now());
-  expiryTimer = window.setTimeout(() => {
-    expiryTimer = undefined;
-    if (Date.now() - view.at >= 20_000) showAttract();
-    else scheduleExpiry();
-  }, delay);
-}
-
-/** Displays the current live view and its result or charge details. */
-function paintLive(): void {
-  liveTally.hidden = true;
-  const level = LEVELS.find((candidate) => candidate.id === view.levelId);
-  attractCard.hidden = true;
-  liveRound.textContent = view.roundTotal > 0 && view.roundIndex === view.roundTotal - 1
-    ? 'MAP OF THE DAY'
-    : view.roundTotal > 0 && view.roundIndex !== null ? `ROUND ${view.roundIndex + 1} OF ${view.roundTotal}` : 'LIVE RUN';
-  liveMap.textContent = level?.title ?? '';
-  liveStatus.textContent = view.status === 'aiming' ? 'AIMING' : view.status === 'flying' ? (view.cloud ? 'CROSSING' : 'IN FLIGHT') :
-    view.status === 'result' ? 'ROUND RESULT' : 'RUN COMPLETE';
-  liveTotal.textContent = view.totalScore.toLocaleString('en-US');
-  (liveTotal.parentElement as HTMLElement).hidden = false;
-
-  const showPercent = (view.roundIndex ?? 0) < LIVE_READOUT_ROUNDS && view.status === 'aiming' && view.charging && view.ratio !== null;
-  liveHidden.hidden = !showPercent;
-  if (showPercent && view.ratio !== null) {
-    livePercent.textContent = `${Math.round(view.ratio * 100)}%`;
-    livePercent.dataset.grade = String(gradeFor(view.ratio));
-  }
-
-  const result = view.lastResult;
-  const showResult = (view.status === 'result' || view.status === 'summary') && result !== null;
-  liveResult.hidden = !showResult;
-  if (showResult && result) {
-    resultGrade.textContent = GRADE_LABEL[result.grade];
-    resultGrade.dataset.grade = String(result.grade);
-    resultSafe.textContent = `${result.saved}/${SQUAD_SIZE} SAFE`;
-    resultPoints.textContent = `+${result.points.toLocaleString('en-US')} POINTS`;
-  }
-  liveSummary.hidden = view.status !== 'summary';
-  if (view.status === 'summary') liveSummary.textContent = `${view.saved}/${view.squad} SAFE THIS RUN`;
-  startAnimation();
-  scheduleExpiry();
-}
-
-/** Applies a message using its receipt time so the board can expire a stale game window. */
-function receiveLive(message: LiveMessage): void {
-  view = reduceLive(view, message, Date.now());
-  if (message.type === 'frame') return;
-  calloutFor(message, view);
-  if (view.status === 'idle') {
-    showAttract();
-    return;
-  }
-  paintLive();
-}
-
-/** Applies a synchronization snapshot using the board's receipt time. */
-function receiveSnapshot(snapshot: LiveView): void {
-  view = { ...snapshot, at: Date.now() };
-  if (view.status === 'idle') {
-    showAttract();
-    return;
-  }
-  paintLive();
-}
-
-function fit(): void {
-  const unit = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
-  document.documentElement.style.setProperty('--u', `${unit}px`);
-}
-
-window.addEventListener('resize', fit);
-onScoresChanged(paintScores);
-// Belt and braces for a long booth day: repaint every 30 s so the date rollover is picked up.
-window.setInterval(() => {
-  paintScores();
-  paintAttract();
-}, 30_000);
+window.addEventListener('resize',fit);
+onScoresChanged(refresh);
+window.setInterval(()=>{ if (dayKey() !== date) refresh(); },1000);
 fit();
-showAttract();
-paintScores();
-onLive(receiveLive);
-onLiveSnapshot(receiveSnapshot);
+prepareDeck(ctx);
+scores();
+onLive(message=>receive(reduceLive(live,message,Date.now())));
+onLiveSnapshot(view=>receive({ ...view, at:Date.now() }));
 requestLiveSnapshot();
 registerServiceWorker();
+requestAnimationFrame(draw);

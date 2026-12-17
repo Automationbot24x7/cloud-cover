@@ -57,7 +57,7 @@ export const GRADE_LABEL: Record<Grade, string> = {
   3: 'PERFECT COVER',
 };
 
-const FORMATION = [[22, -13], [22, 13], [48, -26], [48, 0], [48, 26]];
+const FORMATION = [[19, -15], [19, 15], [51, -30], [51, 0], [51, 30]];
 
 export function padPosition({ a, b }: Segment, index: number, finish: boolean, spread = 1): Vec {
   const [back, side] = FORMATION[index];
@@ -70,6 +70,16 @@ export function padPosition({ a, b }: Segment, index: number, finish: boolean, s
     x: pad.x + (ux * along - uy * side) * spread,
     y: pad.y + (uy * along + ux * side) * spread,
   };
+}
+
+/** Only full cover earns the second bank bonus. Further contacts
+ * count towards the chain, never towards an unlimited style score. */
+export function scoreThrow(ratio: number, bounces: number, timeShare: number, pro: boolean) {
+  const basePoints = Math.round(ratio * 800);
+  const timeBonus = ratio >= 0.5 ? Math.round(200 * Math.max(0, Math.min(1, timeShare))) : 0;
+  const styleBonus = ratio >= 0.7 ? 75 * Math.min(bounces, ratio === 1 ? 2 : 1) : 0;
+  const points = Math.round((basePoints + timeBonus + styleBonus) * (pro ? PRO_MULTIPLIER : 1));
+  return { basePoints, timeBonus, styleBonus, points };
 }
 
 interface Course {
@@ -106,13 +116,9 @@ export function resolveRound(
     return { start, eventAt, position, exposure: visible.get(position)! };
   });
 
-  const basePoints = Math.round(ratio * 800);
-  const timeBonus = ratio >= 0.5 ? Math.round(200 * Math.max(0, timeLeft) / level.seconds) : 0;
-  const styleBonus = ratio >= 0.7 ? thrown.bounces * 75 : 0;
   const result = {
     levelId: level.id, ratio, grade: gradeFor(ratio), saved, pro, bounces: thrown.bounces,
-    basePoints, timeBonus, styleBonus,
-    points: Math.round((basePoints + timeBonus + styleBonus) * (pro ? PRO_MULTIPLIER : 1)),
+    ...scoreThrow(ratio, thrown.bounces, timeLeft / level.seconds, pro),
   };
   return { thrown, cloud, coverage, runners, result };
 }

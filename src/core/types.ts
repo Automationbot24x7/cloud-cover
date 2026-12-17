@@ -43,6 +43,8 @@ export interface ThrowOptions {
 }
 
 export interface ThrowResult {
+  /** Original vector endpoint, including the unclamped range, for exact replay. */
+  target?: Vec;
   /** Origin, every bounce point in order, then the landing point. Always at least 2 points. */
   path: Vec[];
   landing: Vec;

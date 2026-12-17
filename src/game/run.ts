@@ -1,4 +1,4 @@
-import { PRO_MULTIPLIER } from '../core/resolution';
+import { scoreThrow } from '../core/resolution';
 export { PRO_MULTIPLIER } from '../core/resolution';
 import type { Level, Tier } from './levels';
 
@@ -16,8 +16,8 @@ export function isProRound(index: number, total: number): boolean {
  */
 export function parFor(run: readonly Level[]): number {
   return run.reduce((sum, level, i) => {
-    const points = 800 + 100 + 75 * (level.tier >= 5 ? 2 : level.tier >= 3 ? 1 : 0);
-    return sum + Math.round(points * (isProRound(i, run.length) ? PRO_MULTIPLIER : 1));
+    const banks = level.tier >= 5 ? 2 : level.tier >= 3 ? 1 : 0;
+    return sum + scoreThrow(1, banks, 0.5, isProRound(i, run.length)).points;
   }, 0);
 }
 
