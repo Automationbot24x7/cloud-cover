@@ -23,11 +23,9 @@ function partClouds(ctx: CanvasRenderingContext2D, seconds: number) {
       ctx.save();
       ctx.translate(-travel*(810+layer*100),0);
       const edge = 660-layer*135;
-      const wash = ctx.createLinearGradient(0,160,edge,740);
-      wash.addColorStop(0,layer ? '#f9fdff' : '#7cc4ff');
-      wash.addColorStop(.56,layer ? '#dcf3ff' : '#aedcff');
-      wash.addColorStop(1,layer ? '#93c5ff' : '#77b6ff');
-      ctx.fillStyle = wash;
+      // Solid tints avoid a first-use gradient compilation on the live
+      // overlay. Overlap supplies the third shade as the banks separate.
+      ctx.fillStyle = layer ? '#e1f3ff' : '#94ceff';
       ctx.globalAlpha = (layer ? .97 : .7)*(1-smooth((travel-.52)/.48));
       ctx.beginPath();
       ctx.moveTo(-10,-200);
