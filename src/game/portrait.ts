@@ -2,7 +2,7 @@ import { CRESTS } from './squad';
 
 /** A larger, inked view of a courier for the two score screens.
  * Paint once per run, independently of the arena renderer. */
-export function drawCourier(canvas: HTMLCanvasElement, perfect: number) {
+export function drawCourier(canvas: HTMLCanvasElement, perfect: number, record = false) {
   const c = canvas.getContext('2d', {willReadFrequently:true})!;
   c.setTransform(canvas.width/400, 0, 0, canvas.height/400, 0, 0);
   c.clearRect(0,0,400,400);
@@ -39,6 +39,17 @@ export function drawCourier(canvas: HTMLCanvasElement, perfect: number) {
     }
   }
 
+  if (record) {
+    const gold = wash(20,374,'#fff9c3','#ffb624','#fff4a8','#ff8b1d','#ffd95e');
+    oval(205,210,183,183,gold,0,7);
+    c.save();
+    c.translate(205,210);
+    for (let i=0; i<40; i++) {
+      c.rotate(Math.PI/20);
+      oval(0,-173,2.1,5,'#ad5908',.58);
+    }
+    c.restore();
+  }
   oval(205,210,164,164,wash(50,320,'#10c9ff','#1b6bea','#072553'),0,7);
   c.beginPath();
   c.arc(205,210,157,0,Math.PI*2);
@@ -50,6 +61,18 @@ export function drawCourier(canvas: HTMLCanvasElement, perfect: number) {
     c.translate(x,y);
     c.scale(r,r);
     shape('#fff6ac','M0 -1 Q.18 -.18 .84 0 Q.18 .18 0 1 Q-.18 .18 -.84 0 Q-.18 -.18 0 -1');
+    c.restore();
+  }
+  if (record) {
+    const gold = wash(6,91,'#fff8bf','#ffca24','#ee7f0b');
+    c.save();
+    c.translate(73,64);
+    c.rotate(-.48);
+    c.translate(-70,-53);
+    shape(gold,'M15 29 L54 52 L70 11 L91 49 L123 27 L110 83 L31 83Z',6);
+    shape(gold,'M30 77 Q71 82 112 77 L111 94 Q68 99 31 94Z',5);
+    shape('#15e9ea','M71 47 L81 60 L71 73 L61 60Z',3);
+    for (const [x,y] of [[15,29],[70,11],[123,27]]) oval(x,y,6,6,'#ffec79',0,4);
     c.restore();
   }
   // Feet, belly and the two tails of the scarf.

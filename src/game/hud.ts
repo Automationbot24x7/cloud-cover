@@ -111,6 +111,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   let tag = '';
   let finalScore = 0;
   let finalSaved = 0;
+  let finalPerfect = 0;
   let idle = 0;
   let idleLimit = 0;
   let wantsReset = false;
@@ -161,12 +162,18 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     const previous = loadToday(at)[0];
     const rank = actions.canSave?.() === false ? 0 : saveScore({ name: tag, score: finalScore, saved: finalSaved, squad: totalRounds * SQUAD_SIZE, at });
     const record = rank === 1 && !!previous && finalScore > previous.score;
-    const receipt = rank ? { name: tag, at, rank, record, highlight: false } : null;
+    const lead = record ? finalScore - previous.score : undefined;
+    const receipt = rank ? { name: tag, at, rank, record, lead, highlight: false } : null;
     actions.commit?.(receipt);
     if (record) sfx.record();
     else if (rank) sfx.ui();
     if (receipt?.highlight) el('summary-kicker').textContent = 'SHOT OF THE DAY';
-    if (record) el('summary-kicker').textContent = receipt?.highlight ? 'RECORD   /   SHOT OF THE DAY' : 'NEW HIGH SCORE';
+    if (lead) {
+      summary.dataset.record = 'true';
+      drawCourier(el('portrait'),finalPerfect,true);
+      const margin = 'LEAD OF '+lead.toLocaleString('en-US');
+      el('summary-kicker').textContent = margin + (receipt?.highlight ? '   /   SHOT OF THE DAY' : '');
+    }
     entry.hidden = true;
     saved.hidden = false;
     el('saved-rank').textContent = rank > 0 ? `${tag}   ·   #${rank} TODAY` : 'SCORE NOT SAVED';
@@ -368,7 +375,9 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('target').textContent = rank > 1 && next > 1 ? fmt(gap)+' MORE FOR #'+next :
         rank === 1 ? 'NEXT TARGET   '+fmt(target) : 'TARGET   '+fmt(race.target!);
       parLine.textContent = par ? total === par ? 'ON PAR' : fmt(Math.abs(total-par))+(total>par?' ABOVE':' BELOW')+' PAR' : '';
-      drawCourier(el('portrait'),m.perfect);
+      summary.dataset.record = 'false';
+      finalPerfect = m.perfect;
+      drawCourier(el('portrait'),finalPerfect);
       el('mastery').textContent = m.perfect+' PERFECT   /   '+(m.chain ?
         'BEST CHAIN   '+m.chain+(m.chain === 1 ? ' BANK' : ' BANKS') : m.perfect ? 'DIRECT COVER' : 'HIDE ALL FIVE FOR PERFECT');
       el('improve').textContent = nextThrow(results, tips);

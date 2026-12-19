@@ -3,7 +3,7 @@ import { LIVE_READOUT_ROUNDS } from './state';
 import { SQUAD_SIZE, type RoundResult, type RoundResolution } from '../core/resolution';
 import type { Cloud, SightLine, Vec } from '../core/types';
 
-export interface Receipt { name: string; rank: number; at: number; record: boolean; highlight: boolean }
+export interface Receipt { name: string; rank: number; at: number; record: boolean; lead?: number; highlight: boolean }
 export interface AimSample { aim: Vec; charge: number; direction: 1 | -1; left: number }
 export type LiveMessage =
   | { type: 'commit'; receipt: Receipt | null }
@@ -104,6 +104,7 @@ function isReceipt(value: unknown): boolean {
   const r = value as Partial<Receipt> | null;
   return value === null || (!!r && typeof r.name === 'string' && /^[A-Z]{3}$/.test(r.name) &&
     Number.isInteger(r.rank) && r.rank! > 0 && Number.isFinite(r.at) &&
+    (r.lead === undefined || (r.record === true && Number.isSafeInteger(r.lead) && r.lead > 0)) &&
     typeof r.record === 'boolean' && typeof r.highlight === 'boolean');
 }
 

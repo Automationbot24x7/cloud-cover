@@ -68,3 +68,12 @@ it('ties coaching to the specific throw including on duplicate practice maps', (
   expect(nextThrow([a,b],advice)).toContain('RELEASE SOONER');
   expect(nextThrow([a],advice)).toContain('HOLD LONGER');
 });
+
+it('targets the biggest recoverable cover loss and counts the final multiplier once', () => {
+  const regular = result(2,'open-gap');
+  const final = result(2,'far-shelf',2,true);
+  const advice = new WeakMap([[final,'HOLD LONGER']]);
+  expect(nextThrow([regular,final],advice)).toBe('FAR SHELF   /   HOLD LONGER   /   5 SAFE = +720 COVER');
+  expect(nextThrow([result(0,'open-gap'),final])).toContain('+800 COVER');
+  expect(nextThrow([result(5,'open-gap')])).not.toContain('5 SAFE =');
+});

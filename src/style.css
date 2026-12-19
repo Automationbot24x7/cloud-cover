@@ -1023,6 +1023,16 @@ i {
 }
 #mastery { color:var(--mint); font:800 calc(31*var(--u))/1.35 var(--display); }
 #breakdown { color:#bce3ff; font:600 calc(24*var(--u))/1.5 var(--display); }
+#summary[data-record=true] {
+  background:radial-gradient(ellipse at 12% 16%,#673576,transparent 42%),
+    linear-gradient(112deg,#181536 36%,#322361 62%,#071432);
+}
+#summary[data-record=true] #summary-rank { color:#ffe286; }
+#summary[data-record=true] #portrait { animation:medal .55s ease-out; }
+@keyframes medal {
+  from { transform:rotate(-15deg) scale(.8); }
+  65% { transform:rotate(-3deg) scale(1.06); }
+}
 #summary-board .me .pos { color:inherit; }
 #improve { margin-top:.55em; font:700 calc(25*var(--u))/1.2 var(--display); color:#ffda57; }
 

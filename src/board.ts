@@ -74,7 +74,8 @@ function receive(view: LiveView) {
 function summary(v: LiveView) {
   const receipt = v.receipt;
   const stats = mastery(v.results);
-  drawCourier(el('victory') as HTMLCanvasElement, stats.perfect);
+  drawCourier(el('victory') as HTMLCanvasElement, stats.perfect, receipt?.record);
+  el('finish').dataset.record = String(!!receipt?.record);
   const record = v.leader !== null && v.totalScore > v.leader;
   const label = v.practice ? 'RUN COMPLETE' : receipt ? receipt.record ? 'NEW HIGH SCORE' : 'SCORE SAVED' :
     v.entry === 'failed' ? 'SCORE NOT SAVED' : record ? 'NEW HIGH SCORE' : 'RUN COMPLETE';
@@ -141,7 +142,7 @@ function draw(now: number) {
   let last = false;
   if (end) {
     const m = mastery(v.results);
-    call = m.perfect === v.roundTotal ? 'PERFECT RUN' : v.practice ? v.saved + ' SAFE' :
+    call = v.receipt?.lead ? 'LEAD OF '+fmt(v.receipt.lead) : m.perfect === v.roundTotal ? 'PERFECT RUN' : v.practice ? v.saved + ' SAFE' :
       v.totalScore >= par ? (v.totalScore === par ? 'ON PAR' : fmt(v.totalScore-par)+' ABOVE PAR') : fmt(par-v.totalScore)+' BELOW PAR';
   } else {
     const poses = drawSpectator(ctx,level,v,now/1000,reduced.matches);

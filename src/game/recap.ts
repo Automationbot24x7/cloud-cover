@@ -1,4 +1,4 @@
-import { SQUAD_SIZE, type RoundResult } from '../core/resolution';
+import { PRO_MULTIPLIER, scoreThrow, SQUAD_SIZE, type RoundResult } from '../core/resolution';
 import { LEVELS } from './levels';
 import { routeCue } from './routeCue';
 
@@ -7,8 +7,12 @@ function course(r: RoundResult) {
 }
 
 export function nextThrow(results: RoundResult[], tips?: WeakMap<RoundResult,string>) {
-  const weakest = results.reduce((a,b) => a.ratio < b.ratio ||
-    (a.ratio === b.ratio && a.timeBonus <= b.timeBonus) ? a : b);
+  // Compare the cover component only. Timing and bank bonuses depend
+  // on the next throw and should never be promised on the recap.
+  const full = scoreThrow(1,0,0,false).basePoints;
+  const recover = (r: RoundResult) => (full-r.basePoints)*(r.pro ? PRO_MULTIPLIER : 1);
+  const weakest = results.reduce((a,b) => recover(a) > recover(b) ||
+    (recover(a) === recover(b) && a.points <= b.points) ? a : b);
   const level = course(weakest);
   const advice = tips?.get(weakest);
   const cue = weakest.ratio < 1 ? (advice && advice !== 'TRY A NEW ANGLE' ? advice :
@@ -16,7 +20,9 @@ export function nextThrow(results: RoundResult[], tips?: WeakMap<RoundResult,str
     weakest.bounces === 0 ? 'Try a bank shot for a 75 point bonus.' :
     weakest.bounces === 1 ? 'Two banks and full cover earn a 150 point bonus.' :
     'Aim for the first green pass to earn more speed points.';
-  return level.title.toUpperCase()+'   /   '+cue;
+  const gain = recover(weakest);
+  const reward = gain ? '   /   5 SAFE = +'+gain.toLocaleString('en-US')+' COVER' : '';
+  return level.title.toUpperCase()+'   /   '+cue+reward;
 }
 
 export function fillCard(list: HTMLElement, results: RoundResult[], best: RoundResult) {
