@@ -1102,6 +1102,18 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   const ringGeo = new THREE.RingGeometry(0.9, 1, 64);
   const ringPool: THREE.Mesh[] = [];
 
+  function ensureRings(count: number) {
+    while (ringPool.length < count) {
+      const m = new THREE.Mesh(
+        ringGeo,
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      scene.add(m);
+      ringPool.push(m);
+    }
+  }
+
   // ---------- Helpers ----------
   const tmpColor = new THREE.Color();
   const raycaster = new THREE.Raycaster();
@@ -1446,15 +1458,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     partGeo.setDrawRange(0, count);
     particlePositions.needsUpdate = particleColors.needsUpdate = true;
 
-    while (ringPool.length < state.rings.length) {
-      const m = new THREE.Mesh(
-        ringGeo,
-        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-      );
-      m.rotation.x = -Math.PI / 2;
-      scene.add(m);
-      ringPool.push(m);
-    }
+    ensureRings(state.rings.length);
     ringPool.forEach((m, i) => {
       const r = state.rings[i];
       m.visible = !!r;
@@ -1475,6 +1479,17 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   let warmed = false;
   function warmEffects() {
     ensureSmoke(puffMeshes.length);
+    ensureRings(THROW.maxBounces + 1);
+    // Make the driver draw more than a subpixel triangle in each pass.
+    for (const ring of ringPool) ring.scale.setScalar(36);
+    puffMeshes[0].scale.setScalar(70);
+    puffMeshes[0].position.y = 55;
+    plume.uniforms.radius.value = 70;
+    for (const sprite of smokeSprites.slice(0,2)) {
+      sprite.visible = true;
+      sprite.scale.setScalar(160);
+      sprite.position.y = 100;
+    }
     const sample = [{x:CX,y:CZ},{x:CX+30,y:CZ}];
     for (const line of [trail,...edges,...seenLines,...boltLines]) setLine(line,sample,5);
     canister.visible = sparks.visible = true;

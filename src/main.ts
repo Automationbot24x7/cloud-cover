@@ -429,6 +429,9 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+// The title uses italic display type. Load the upright HUD face too,
+// before the first aim label needs to measure and draw it on canvas.
+void document.fonts.load('800 29px "Barlow Condensed"', 'HOLD HERE 100%').catch(() => {});
 prepareAudio();
 resize();
 if (!r3d) prepareDeck(ctx);
