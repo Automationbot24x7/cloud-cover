@@ -4,6 +4,7 @@ import { GRADE_LABEL } from '../core/resolution';
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
 import { LEVELS, WORLD, type Level } from './levels';
+import { releaseMeter } from './meter';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
 import { showBanks, showTally } from './tally';
@@ -82,6 +83,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   const score = el<HTMLSpanElement>('score');
   const timerFill = el<HTMLDivElement>('timer-fill');
   const hint = el<HTMLDivElement>('hint');
+  const meter = releaseMeter(el('profile'), el('needle'));
   const banner = el<HTMLDivElement>('banner');
   const toast = el<HTMLDivElement>('toast');
   const attract = el<HTMLElement>('attract');
@@ -213,16 +215,15 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
       if (state.phase === 'aim') {
-        const instruction = state.charging
-          ? state.live?.open === 0 ? 'RELEASE NOW' : 'STEER THE RING   /   RELEASE ON GREEN'
-          : state.roundIndex === 0 ? 'BLOCK THE LIGHT   /   HOLD TO CHARGE   /   RELEASE ON GREEN'
-          : 'AIM   /   HOLD TO CHARGE   /   RELEASE ON GREEN';
+        const hasGreen = meter(state);
+        const instruction = state.charging && state.live?.open === 0 ? 'RELEASE NOW' :
+          !hasGreen ? 'AIM FOR GREEN' : state.charging ? 'RELEASE ON GREEN' : 'HOLD TO CHARGE';
         if (hint.textContent !== instruction) hint.textContent = instruction;
         hint.classList.toggle('ready', state.charging && state.live?.open === 0);
         const race = chase(state.score, leader, totalRounds-state.roundIndex,
           isProRound(totalRounds-1,totalRounds), state.timeLeft/state.level.seconds);
         const goal = el('chase');
-        const text = leader === null ? '' : !race.need ? 'PAST THE RECORD' :
+        const text = leader === null ? 'GREEN = 5 SAFE' : !race.need ? 'PAST THE RECORD' :
           race.outOfReach ? mastery(state.results).saved+' SAFE SO FAR' :
           race.need.toLocaleString('en-US')+' TO TAKE #1';
         if (goal.textContent !== text) goal.textContent = text;
