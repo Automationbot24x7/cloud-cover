@@ -9,7 +9,8 @@ import './operator.css';
 import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
 import type { Vec } from './core/types';
 import { prepareAudio, isMuted, setMuted, unlock, updateMusic } from './game/audio';
-import { createDemo, TITLE_SECONDS } from './game/demo';
+import { releaseMeter } from './game/meter';
+import { createDemo, demoCue, TITLE_SECONDS } from './game/demo';
 import { createGame } from './game/game';
 import { bindInput } from './game/input';
 import { createHud } from './game/hud';
@@ -305,7 +306,9 @@ const hero = createDemo();
 hero.start();
 for (let i = 0; i < 300 && hero.state.phase !== 'reveal'; i++) hero.step(1 / 60);
 hero.step(1.92);
-const demo = createDemo();
+const demo = createDemo(0.85);
+const demoMeter = releaseMeter(document.getElementById('demo-profile') as HTMLCanvasElement,
+  document.getElementById('demo-needle')!);
 const motion = document.getElementById('motion')!;
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function setMotion(on: boolean) {
@@ -327,7 +330,6 @@ let demoOn = false;
 function startDemo(): void {
   demoOn = true;
   attractEl.classList.add('demo');
-  demoTag.textContent = 'DEMO';
   demo.start();
 }
 
@@ -340,9 +342,12 @@ function stopDemo(): void {
 function stepDemo(dt: number): void {
   demo.step(dt);
   const s = demo.state;
-  if (s.phase === 'result' && s.resolution) {
-    demoTag.textContent = `DEMO  ${s.resolution.result.saved}/${SQUAD_SIZE} SAFE`;
-  }
+  const cue = demoCue(s);
+  if (demoTag.textContent !== cue) demoTag.textContent = cue;
+  const action = s.phase !== 'aim' ? s.phase :
+    !s.charging ? 'aim' : s.live?.open === 0 ? 'release' : 'hold';
+  if (attractEl.dataset.action !== action) attractEl.dataset.action = action;
+  if (s.phase === 'aim') demoMeter.frame(s);
   if (s.phase === 'summary' || (s.phase === 'result' && s.phaseTime > 1.3)) stopDemo();
 }
 

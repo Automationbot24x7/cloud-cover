@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { computeCoverage, crossingSamples } from '../src/core/vision';
-import { createDemo, TITLE_SECONDS } from '../src/game/demo';
+import { createDemo, demoCue, TITLE_SECONDS } from '../src/game/demo';
 import { createGame } from '../src/game/game';
 
 vi.hoisted(() => vi.stubGlobal('Image', class {}));
@@ -45,4 +45,27 @@ it('can be interrupted and restarted without changing a player run', () => {
   }
   expect(onResult).not.toHaveBeenCalled();
   expect(onSummary).not.toHaveBeenCalled();
+});
+
+it.each([20,60,144])('lets the queue see the actual green release at %i fps without changing the shot', fps => {
+  const demo = createDemo(0.85);
+  for (let repeat=0;repeat<2;repeat++) {
+    demo.start();
+    const cues = new Set<string>();
+    let green = 0;
+    for (let i=0;i<10*fps && demo.state.phase !== 'summary';i++) {
+      demo.step(1/fps);
+      const cue = demoCue(demo.state);
+      cues.add(cue);
+      if (cue === 'RELEASE ON GREEN') {
+        expect(demo.state.live?.open).toBe(0);
+        green++;
+      }
+    }
+    expect(green/fps).toBeGreaterThanOrEqual(0.8);
+    expect([...cues]).toEqual(['AIM AT THE TOP WALL','HOLD TO CHARGE','RELEASE ON GREEN',
+      'BLOCK THE ORANGE LIGHT','HIDE THE FLOCK','5/5 SAFE']);
+    expect(demo.state.resolution!.thrown.length).toBeCloseTo(1180,6);
+    expect(demo.state.results[0]).toMatchObject({saved:5,bounces:1});
+  }
 });
