@@ -6,11 +6,13 @@ function course(r: RoundResult) {
   return LEVELS.find(l => l.id === r.levelId)!;
 }
 
-export function nextThrow(results: RoundResult[]) {
+export function nextThrow(results: RoundResult[], tips?: WeakMap<RoundResult,string>) {
   const weakest = results.reduce((a,b) => a.ratio < b.ratio ||
     (a.ratio === b.ratio && a.timeBonus <= b.timeBonus) ? a : b);
   const level = course(weakest);
-  const cue = weakest.ratio < 1 ? routeCue(level)+'   /   RELEASE ON GREEN' :
+  const advice = tips?.get(weakest);
+  const cue = weakest.ratio < 1 ? (advice && advice !== 'TRY A NEW ANGLE' ? advice :
+    routeCue(level)+'   /   RELEASE ON GREEN') :
     weakest.bounces === 0 ? 'Try a bank shot for a 75 point bonus.' :
     weakest.bounces === 1 ? 'Two banks and full cover earn a 150 point bonus.' :
     'Aim for the first green pass to earn more speed points.';

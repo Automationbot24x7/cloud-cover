@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coverProfile } from '../src/core/forecast';
+import { coverProfile, releaseCue } from '../src/core/forecast';
 import { aimPoint, computeThrow } from '../src/core/throw';
 import { computeCoverage, crossingSamples } from '../src/core/vision';
 import { LEVELS, THROW, wallsOf } from '../src/game/levels';
@@ -34,4 +34,14 @@ it('marks the banked full cover on Off The Wall and shows the misses either side
   expect(at(1180)).toBe(1);
   expect(at(880)).toBeLessThan(1);
   expect(at(1480)).toBeLessThan(1);
+});
+
+it('compares a miss to the nearer green band, including on the return pass', () => {
+  const two = Float64Array.from([0,1,1,0,0,0,0,0,1,1,0]);
+  expect(releaseCue(two,0.4,1)).toBe('RELEASE SOONER');
+  expect(releaseCue(two,0.4,-1)).toBe('HOLD LONGER');
+  expect(releaseCue(two,0.6,1)).toBe('HOLD LONGER');
+  expect(releaseCue(two,0.6,-1)).toBe('RELEASE SOONER');
+  expect(releaseCue(two,0.28,1)).toBe('CENTER ON GREEN');
+  expect(releaseCue(Float64Array.of(0,0.99,0.8),0.3,1)).toBe('TRY A NEW ANGLE');
 });

@@ -1025,3 +1025,17 @@ i {
   border:calc(11*var(--u)) solid transparent; border-left:calc(13*var(--u)) solid white;
   filter:drop-shadow(calc(2*var(--u)) 0 #051833);
 }
+
+/* A miss freezes the player's own strip and direction for the result beat. */
+#review { display:none; }
+#hud[data-phase=result]:is([data-review=shot],[data-review=clock])::after {
+  height:calc(84*var(--u)); background:#061933;
+}
+#hud[data-phase=result]:is([data-review=shot],[data-review=clock]) #review {
+  position:absolute; display:grid; left:3%; bottom:calc(10*var(--u)); white-space:nowrap;
+  color:#ffd459; font:800 calc(34*var(--u))/1.14 var(--display);
+}
+#review span { font:700 calc(22*var(--u))/1.1 var(--display); color:var(--cyan); letter-spacing:.09em; }
+#hud[data-phase=result][data-review=shot] #meter {
+  display:block; left:26%; width:35%; bottom:calc(25*var(--u));
+}

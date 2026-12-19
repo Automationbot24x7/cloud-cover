@@ -61,3 +61,10 @@ it('points the leader at par until they reach it, then one point higher', () => 
   expect(nextTarget(6300,6300)).toBe(6301);
   expect(nextTarget(7240,6300)).toBe(7241);
 });
+
+it('ties coaching to the specific throw including on duplicate practice maps', () => {
+  const a = result(4,'open-gap'), b = result(1,'open-gap');
+  const advice = new WeakMap([[a,'HOLD LONGER'],[b,'RELEASE SOONER']]);
+  expect(nextThrow([a,b],advice)).toContain('RELEASE SOONER');
+  expect(nextThrow([a],advice)).toContain('HOLD LONGER');
+});

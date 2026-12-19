@@ -33,3 +33,17 @@ export function coverProfile(route: ThrowResult, baseline: Coverage, radius: num
   }
   return cover;
 }
+
+/** Review only the power strip the player actually saw. The nearest
+ * full-cover pixel can be either side of a miss between two banks.
+ * Its meaning flips when the marker is on the return leg. */
+export function releaseCue(cover: Float64Array, fraction: number, direction: 1 | -1) {
+  const mark = fraction * (cover.length - 1);
+  let delta = Infinity;
+  for (let i=0; i<cover.length; i++) {
+    if (cover[i] === 1 && Math.abs(i-mark) < Math.abs(delta)) delta = i-mark;
+  }
+  if (!Number.isFinite(delta)) return 'TRY A NEW ANGLE';
+  if (Math.abs(delta) <= 1) return 'CENTER ON GREEN';
+  return delta*direction > 0 ? 'HOLD LONGER' : 'RELEASE SOONER';
+}

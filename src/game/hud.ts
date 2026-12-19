@@ -104,6 +104,9 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   const icons = el('tally-icons').children;
   const tallyLabel = el('tally-label');
 
+  // Advice belongs to this throw only. It never enters the saved score.
+  const tips = new WeakMap<RoundResult,string>();
+  let timedOut = false;
   let leader: number | null = null;
   let tag = '';
   let finalScore = 0;
@@ -220,11 +223,12 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       tally.hidden = !running;
       if (running) {
         const finish = state.level.crossing.b;
-        tally.style.left = finish.y < 700 ? '50%' : finish.x >= WORLD.w / 2 ? '24%' : '76%';
+        const reviewing = state.phase === 'result' && tips.has(state.resolution!.result);
+        tally.style.left = reviewing ? '81%' : finish.y < 700 ? '50%' : finish.x >= WORLD.w / 2 ? '24%' : '76%';
         showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
       if (state.phase === 'aim') {
-        const hasGreen = meter(state);
+        const hasGreen = meter.frame(state);
         const instruction = state.charging && state.live?.open === 0 ? 'RELEASE NOW' :
           !state.charging ? (hasGreen || state.timeLeft <= 2 ? 'HOLD TO CHARGE' : 'AIM FOR GREEN') :
           hasGreen ? 'RELEASE ON GREEN' : state.timeLeft <= 2 && state.live?.cloud ? 'RELEASE FOR COVER' : 'STEER FOR GREEN';
@@ -266,6 +270,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     },
 
     showRound(index, level, total, best, totalScore) {
+      timedOut = false;
       leader = best;
       const race = chase(totalScore, best, total-index, isProRound(total-1,total));
       toast.hidden = true;
@@ -295,6 +300,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     },
 
     showTimeUp() {
+      timedOut = true;
       restartAnimation(timeUp);
     },
 
@@ -308,6 +314,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     },
 
     showResult(result, index) {
+      const cue = result.saved === SQUAD_SIZE ? '' : timedOut ? 'HOLD, THEN RELEASE' : meter.review();
+      if (cue) tips.set(result, cue);
+      el('hud').dataset.review = !cue ? '' : timedOut ? 'clock' : 'shot';
+      el('advice').textContent = cue;
       toast.style.setProperty('--grade', GRADE_COLOR[result.grade]);
       el('toast-grade').textContent = result.grade === 0 ? '' : GRADE_LABEL[result.grade];
       el('toast-out').textContent = result.saved === SQUAD_SIZE ? '' : `${SQUAD_SIZE-result.saved} EXPOSED`;
@@ -360,7 +370,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       drawCourier(el('portrait'),m.perfect);
       el('mastery').textContent = m.perfect+' PERFECT   /   '+(m.chain ?
         'BEST CHAIN   '+m.chain+(m.chain === 1 ? ' BANK' : ' BANKS') : m.perfect ? 'DIRECT COVER' : 'HIDE ALL FIVE FOR PERFECT');
-      el('improve').textContent = nextThrow(results);
+      el('improve').textContent = nextThrow(results, tips);
       el('breakdown').textContent = fmt(m.cover)+' COVER   +   '+fmt(m.speed)+' SPEED   +   '+fmt(m.banks)+' BANKS'+(m.extra ? '   +   '+fmt(m.extra)+' FINAL BONUS' : '');
       summaryAge = 0;
       parLine.dataset.beat = par && total >= par ? 'yes' : 'no';

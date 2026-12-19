@@ -1,4 +1,4 @@
-import { coverProfile } from '../core/forecast';
+import { coverProfile, releaseCue } from '../core/forecast';
 import { THROW } from './levels';
 import type { GameState } from './state';
 
@@ -7,12 +7,16 @@ import type { GameState } from './state';
 export function releaseMeter(canvas: HTMLCanvasElement, needle: HTMLElement) {
   let route: GameState['preview'] | undefined;
   let green = false;
-  return (s: GameState) => {
+  let cover: Float64Array;
+  let position = 0;
+  let direction: 1 | -1 = 1;
+  let charged = false;
+  function frame(s: GameState) {
     if (s.preview !== route) {
       route = s.preview;
       const ctx = canvas.getContext('2d', { willReadFrequently:true })!;
       const { width:w, height:h } = canvas;
-      const cover = coverProfile(route, s.baseline, s.level.cloudRadius, THROW.minRange, w/2);
+      cover = coverProfile(route, s.baseline, s.level.cloudRadius, THROW.minRange, w/2);
       green = cover.includes(1);
       ctx.clearRect(0,0,w,h);
       ctx.fillStyle = '#1c3f63';
@@ -29,9 +33,15 @@ export function releaseMeter(canvas: HTMLCanvasElement, needle: HTMLElement) {
         ctx.fillRect(i*2,full ? 0 : h-8-height,2,height);
       }
     }
-    const position = (s.charge-THROW.minRange)/Math.max(1,s.preview.length-THROW.minRange);
+    charged = !!s.charged;
+    direction = s.chargeDir;
+    position = (s.charge-THROW.minRange)/Math.max(1,s.preview.length-THROW.minRange);
     needle.style.left = (100*position)+'%';
     needle.style.transform = 'scaleX('+s.chargeDir+')';
     return green;
-  };
+  }
+  function review() {
+    return charged ? releaseCue(cover, position, direction) : '';
+  }
+  return { frame, review };
 }
