@@ -1,4 +1,4 @@
-import { padPosition, type Runner } from '../core/resolution';
+import { laneCover, padPosition, type Runner, type RoundResolution } from '../core/resolution';
 import type { Segment, SightLine } from '../core/types';
 import { SQUAD_SIZE, TIMING, type GameState } from './state';
 
@@ -8,6 +8,7 @@ export interface SquadPose {
   y: number;
   /** Heading in radians (0 = +x), the direction the runner faces. */
   heading: number;
+  cover: ReturnType<typeof laneCover>;
   spotted: boolean;
   exposure: SightLine | null;
   sinceSpotted: number;
@@ -32,10 +33,10 @@ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** Positions of the five squad members for the current frame (same timing as the 2D renderer). */
 export function squadPoses(state: GameState, spread = 1): SquadPose[] {
   const elapsed = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
-  return posesAt(state.level.crossing, state.resolution?.runners, elapsed, spread);
+  return posesAt(state.level.crossing, state.resolution?.runners, elapsed, spread, state.resolution);
 }
 
-export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapsed: number, spread = 1): SquadPose[] {
+export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapsed: number, spread = 1, round?: RoundResolution | null): SquadPose[] {
   const { a, b } = crossing;
   const heading = Math.atan2(b.y - a.y, b.x - a.x);
   return Array.from({ length: SQUAD_SIZE }, (_, i) => {
@@ -58,9 +59,13 @@ export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapse
       ? 32 * jump(party, 0.28) + 11 * jump(party - 0.28, 0.15)
       : 14 * jump(arrival, 0.22);
     const travel = Math.hypot(target.x - start.x, target.y - start.y) * progress;
+    const point = done ? target : {
+      x: start.x + (target.x - start.x) * progress,
+      y: start.y + (target.y - start.y) * progress,
+    };
     return {
-      x: done ? target.x : start.x + (target.x - start.x) * progress,
-      y: done ? target.y : start.y + (target.y - start.y) * progress,
+      ...point,
+      cover: exposure ? 'exposed' : round && progress && !done ? laneCover(crossing, round, point) : 'pad',
       heading, exposure, sinceSpotted,
       outLabel: sinceSpotted >= 0 && sinceSpotted < 0.48 && elapsed < (runners?.[i + 1]?.eventAt ?? Infinity),
       spotted: !!exposure,
@@ -78,4 +83,4 @@ export function posesAt(crossing: Segment, runners: Runner[] | undefined, elapse
   });
 }
 
-export const CRESTS = ['#ffcc31', '#70ffda', '#ff81e6', '#c4f943', '#a893ff'];
+export const CRESTS = ['#ff4d68', '#70ffda', '#ff81e6', '#c4f943', '#a893ff'];

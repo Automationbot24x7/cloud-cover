@@ -17,7 +17,7 @@ export function spectatorCoverage(level: Level, view: LiveView) {
 
 export function spectatorPoses(level: Level, view: LiveView, now: number) {
   const elapsed = view.lastResult ? TIMING.reveal : view.elapsed ?? (now - view.landedAt) / 1000;
-  return posesAt(level.crossing, view.resolution?.runners, elapsed);
+  return posesAt(level.crossing, view.resolution?.runners, elapsed, 1, view.resolution);
 }
 
 // Use the same lightweight arena as safe mode. The board owns no timer,

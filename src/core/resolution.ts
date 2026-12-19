@@ -1,5 +1,5 @@
 import type { Cloud, Coverage, Segment, SightLine, ThrowResult, Vec } from './types';
-import { computeCoverage, crossingSamples } from './vision';
+import { CHECK_SAMPLES, computeCoverage, crossingSamples } from './vision';
 
 export const SQUAD_SIZE = 5;
 export const PRO_MULTIPLIER = 1.5;
@@ -57,7 +57,29 @@ export const GRADE_LABEL: Record<Grade, string> = {
   3: 'PERFECT COVER',
 };
 
-const FORMATION = [[19, -15], [19, 15], [51, -30], [51, 0], [51, 30]];
+const FORMATION = [[16, -19], [16, 19], [54, -38], [54, 0], [54, 38]];
+
+/** Sample the scored lane under a moving runner. An open view from even one
+ * watcher wins over any number of blocked views. The pads are outside play. */
+export function laneCover({ a, b }: Segment, round: RoundResolution, point: Vec) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const along = (point.x - a.x) * dx + (point.y - a.y) * dy;
+  if (along < 0 || along > dx * dx + dy * dy) return 'pad';
+  const { lines } = round.coverage;
+  if (!lines.length) return 'clear';
+  const first = lines[0].to, last = lines[CHECK_SAMPLES - 1].to;
+  const span = (last.x - first.x) * dx + (last.y - first.y) * dy;
+  const t = ((point.x - first.x) * dx + (point.y - first.y) * dy) / (span || 1);
+  const sample = Math.round(Math.max(0, Math.min(1, t)) * (CHECK_SAMPLES - 1));
+  let screened = false;
+  for (let i = sample; i < lines.length; i += CHECK_SAMPLES) {
+    if (lines[i].state === 'open') return 'exposed';
+    if (lines[i].state === 'cloud') screened = true;
+  }
+  if (!screened) return 'clear';
+  const { center, radius } = round.cloud;
+  return Math.hypot(point.x - center.x, point.y - center.y) <= radius ? 'inside' : 'behind';
+}
 
 export function padPosition({ a, b }: Segment, index: number, finish: boolean, spread = 1): Vec {
   const [back, side] = FORMATION[index];

@@ -112,36 +112,6 @@ function heightOf(poly: Vec[]): number {
 }
 
 /**
- * Ground points a watcher can see across a fan of directions, stopped by walls and by clouds.
- * The fan is centred on `toward` and opens `half` radians to each side.
- */
-export function visibilityFan(
-  origin: Vec,
-  toward: Vec,
-  half: number,
-  rays: number,
-  walls: Segment[],
-  clouds: Cloud[],
-  maxDistance: number,
-): Vec[] {
-  const base = Math.atan2(toward.y - origin.y, toward.x - origin.x);
-  const points: Vec[] = [];
-  for (let i = 0; i <= rays; i++) {
-    const ang = base - half + (2 * half * i) / rays;
-    const dir = { x: Math.cos(ang), y: Math.sin(ang) };
-    const hit = raycast(origin, dir, maxDistance, walls);
-    let d = hit ? hit.distance : maxDistance;
-    const end = { x: origin.x + dir.x * d, y: origin.y + dir.y * d };
-    for (const cloud of clouds) {
-      const entry = segmentCircleEntry(origin, end, cloud.center, cloud.radius);
-      if (entry) d = Math.min(d, Math.hypot(entry.x - origin.x, entry.y - origin.y));
-    }
-    points.push({ x: origin.x + dir.x * d, y: origin.y + dir.y * d });
-  }
-  return points;
-}
-
-/**
  * The camera's view drawn from the very sight lines the score uses: one ray to each scored sample point on the crossing,
  * with a few rays between neighbours so wall and cloud edges stay smooth. A sliver that slips between two blocked
  * samples is cut short, so a beam can only reach the lane where a scored sight line is open.
@@ -199,6 +169,8 @@ interface WatcherRig {
   beam: THREE.Mesh;
   scan: THREE.Mesh;
   light: THREE.PointLight;
+  coverage?: GameState['baseline'];
+  fan: Vec[];
 }
 
 export interface Renderer3D {
@@ -217,19 +189,45 @@ export interface Renderer3D {
   stats(): { geometries: number; textures: number; programs: number };
 }
 
-// Rescue couriers. A split flight cap, a pair of soft lamps and little
-// swept ear fins keep their silhouette distinct from the single lens.
+// Wind chicks. A swept double plume, cream cheek discs, stubby wings
+// and a flying scarf keep the pose legible from overhead and at the finish.
 function makeFigurine(overlay: boolean, index = 0) {
   const group = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   group.add(body);
   body.add(head);
-  head.position.y = 33;
-  const mats = [0xf9fcff, 0x018bff, 0x041735, 0xafffff, CRESTS[index]].map(color =>
-    new THREE.MeshStandardMaterial({color, roughness:0.29, metalness:0.08, transparent:overlay}));
-  const [pearl, paint, joint, led, crest] = mats;
-  led.emissive.set(0x53ffff);
-  paint.emissive.set(0x0052bc);
-  crest.emissive.copy(crest.color).multiplyScalar(0.42);
+  head.position.set(1,26,0);
+  const [down, scarf, ink, bill, crest, cream] =
+    [0xffb22b, 0x1260bf, 0x130e28, 0xff5312, CRESTS[index], 0xfff4cf].map(color =>
+      new THREE.MeshStandardMaterial({color, roughness:0.62, transparent:overlay}));
+  const mats = [down, scarf, ink, bill, crest, cream];
+  // The plume tip is the last part to vanish in the mist.
+  const mist = { value: new THREE.Vector2() };
+  if (overlay) for (const mat of mats) {
+    mat.onBeforeCompile = shader => {
+      shader.uniforms.mist = mist;
+      shader.uniforms.lamp = { value: mat === crest ? 1 : 0 };
+      shader.vertexShader = 'varying vec3 mistPoint;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n mistPoint = (modelMatrix * vec4(transformed, 1.)).xyz;',
+      );
+      shader.fragmentShader = 'varying vec3 mistPoint; uniform vec2 mist; uniform float lamp;\n' +
+        shader.fragmentShader.replace('#include <colorspace_fragment>', `
+          #include <colorspace_fragment>
+          if (mist.x > 0.) {
+            float curl = sin(mistPoint.x * .096 + mistPoint.z * .074 + mist.y);
+            float rise = smoothstep(5., 43., mistPoint.y + 6. * curl);
+            float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.);
+            vec3 haze = mix(vec3(.035,.24,.49), vec3(.13,.5,.76), rise);
+            haze += vec3(.18,.34,.34) * rim;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(haze, vec3(.7,1.,1.), lamp), mist.x);
+            gl_FragColor.a *= mix(1., .09 + .27 * rise + .45 * lamp, mist.x);
+          }`);
+    };
+  }
+  ink.roughness = 0.24;
+  down.emissive.set(0x753206);
+  bill.emissive.set(0x8e1d00);
+  crest.emissive.copy(crest.color).multiplyScalar(0.32);
   const add = (parent: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x:number,y:number,z:number) => {
     const mesh = new THREE.Mesh(geo,m);
     mesh.position.set(x,y,z);
@@ -238,39 +236,40 @@ function makeFigurine(overlay: boolean, index = 0) {
     parent.add(mesh);
     return mesh;
   };
-  const shell = (x:number,y:number,z:number,r:number) => new RoundedBoxGeometry(x,y,z,2,r);
-  add(body,shell(13,14,14,5),pearl,0,19,0);
-  add(body,shell(6,11,13,2),paint,-7,20,0);
-  add(body,shell(15,4,16,2),crest,0,24,0);
-  add(head,shell(19,19,22,7),paint,0,0,0);
-  add(head,shell(14,3,6,1.4),crest,-1,9,0).rotation.z = 0.06;
-  const face = new THREE.Group();
-  head.add(face);
-  face.position.set(8,0,0);
-  face.rotation.z = 0.14;
-  add(face,shell(6,14,21,3),pearl,0,0,0);
-  add(face,shell(5,12,19.6,2.5),joint,1.2,0,0);
-  const smile = add(face,new THREE.TorusGeometry(1.88,0.43,6,12,2.26),led,3.85,-1.2,0);
-  smile.rotation.order = 'YXZ';
-  smile.rotation.y = Math.PI/2;
-  smile.rotation.z = Math.PI*1.5-1.13;
+  const ball = new THREE.SphereGeometry(1,16,12);
+  function oval(parent: THREE.Group, mat: THREE.Material, x:number,y:number,z:number,
+                length:number,height:number,width:number, tilt = 0) {
+    const part = add(parent,ball,mat,x,y,z);
+    part.scale.set(length,height,width);
+    part.rotation.z = tilt;
+    return part;
+  }
+  oval(body, down,-1,15,0, 10,9,10);
+  oval(body, cream,3,14,0, 7,7,8);
+  oval(body, scarf,0,19,0, 11,4,12);
+  const tail = oval(body, scarf,-13,19,0, 9,2.4,4, -0.32);
+  oval(head, down,0,1,0, 11.8,11.4,13.6);
+  const plume = oval(head, crest,-4,13,0, 10,3.6,3.8,-0.68);
+  oval(head, crest,-9,10,0, 8,2.7,3,-0.18);
   const legs = [], arms = [], eyes = [];
   for (const side of [-1,1]) {
-    eyes.push(add(face,new THREE.CapsuleGeometry(1.35,2.5,4,10),led,3.72,0.85,side*4.45));
-    const fin = add(head,shell(10,5,3,1.5),pearl,-2,0,10.55*side);
-    fin.rotation.z = -0.53;
+    oval(head,cream,7.6,0,side*5.3, 4.8,7.4,6.9);
+    eyes.push(oval(head,ink,11.8,1.4,side*5.9, 1.45,2.75,1.85));
+    oval(head,bill,10,-2,side*9.6, 1.4,1,2);
     const leg = new THREE.Group(), arm = new THREE.Group();
     body.add(leg,arm);
-    leg.position.set(0,15,4*side);
-    arm.position.set(0,21,8*side);
-    add(leg,new THREE.CapsuleGeometry(2.5,8,3,7),joint,0,-5,0);
-    add(leg,shell(11,6,7,2.6),paint,1,-12,0);
-    add(arm,new THREE.CapsuleGeometry(2.4,6,3,7),pearl,0,-4,0);
-    add(arm,shell(6,7,6,3),paint,0,-9,0);
+    leg.position.set(0,10,4.4*side);
+    arm.position.set(-1,18,10*side);
+    oval(leg,ink,0,-3,0, 1.65,4,1.65);
+    oval(leg,bill,2,-7.4,0, 6.2,2.65,3.6);
+    oval(arm,down,-2,-4,0, 4.8,7.8,2.9,-0.45);
+    oval(arm,cream,-4,-8,0, 3.6,5.4,2.4,-0.45);
     legs.push(leg);
     arms.push(arm);
   }
-  return { group, body, head, smile, eyes, mats, legs, arms };
+  oval(head,bill,12,-1.9,0, 5.5,2.25,4.4);
+  const chin = oval(head,bill,12,-3.5,0, 4,1.6,3.6);
+  return { group, body, head, chin, eyes, legs, arms, mist, down, scarf, crest, tail, plume };
 }
 type Figurine = ReturnType<typeof makeFigurine>;
 
@@ -656,9 +655,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       [a, -1],
       [b, 1],
     ] as const) {
-      const c = { x: p.x + ux * 38 * dir, y: p.y + uy * 38 * dir };
+      const c = { x: p.x + ux * 35 * dir, y: p.y + uy * 35 * dir };
       const pad = new THREE.Mesh(
-        new RoundedBoxGeometry(76, 6, 94, 2, 3), navy);
+        new RoundedBoxGeometry(70, 6, 108, 2, 3), navy);
       pad.rotation.y = -heading;
       pad.position.copy(at(c, 2));
       pad.receiveShadow = true;
@@ -782,7 +781,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         new THREE.MeshBasicMaterial({ color: C.orange, transparent: true, opacity: 0.95 }),
       );
       levelGroup.add(floorMesh, beam, scan);
-      rigs.push({ spill, group, head, eye, floor: floorMesh, beam, scan, light });
+      rigs.push({ spill, group, head, eye, floor: floorMesh, beam, scan, light, fan: [] });
     }
 
     scene.add(levelGroup);
@@ -1023,7 +1022,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   // depth between runners, including inside the blocking volume.
   let depthCleared = false;
   const runners: { fig: Figurine; shadow: THREE.Mesh; halo: THREE.Mesh }[] = [];
-  const runnerScale = 0.96;
+  const runnerScale = 0.92;
   for (let i = 0; i < 5; i++) {
     const fig = makeFigurine(true, i);
     fig.group.traverse(node => {
@@ -1031,7 +1030,6 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         if (!depthCleared) { renderer.clearDepth(); depthCleared = true; }
       };
     });
-    // Fit the 26-unit spacing of the scored finish positions.
     fig.group.scale.setScalar(runnerScale);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(22, 24),
@@ -1145,17 +1143,19 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       // No margin and no light on the safe pads, so a beam on the lane always means a sight line that counts.
 
       const coverage = state.resolution?.coverage ?? state.live ?? state.baseline;
-      const count = state.samples.length;
-      const scored = coverage.lines.slice(i * count, (i + 1) * count);
-
-      const pts = sampleFan(w, state.samples, state.walls, clouds, 1900, 3, scored);
-      setFan(rig.spill, w, pts, 0.4, false, 0);
-      setFan(rig.floor, w, pts, 1.8, false);
+      if (coverage !== rig.coverage) {
+        rig.coverage = coverage;
+        const count = state.samples.length;
+        const scored = coverage.lines.slice(i * count, (i + 1) * count);
+        rig.fan = sampleFan(w, state.samples, state.walls, clouds, 1900, 3, scored);
+        setFan(rig.spill, w, rig.fan, 0.4, false, 0);
+        setFan(rig.floor, w, rig.fan, 1.8, false);
+        setFan(rig.beam, w, rig.fan, EYE_HEIGHT*1.25, true);
+      }
+      const pts = rig.fan;
       rig.head.rotation.x = (1-wake)*1.2;
       rig.group.scale.setScalar(1.25*arrival(state,0.16,0.45));
       rig.light.intensity = 34*wake;
-      setFan(rig.beam, w, pts, EYE_HEIGHT*1.25, true);
-
 
       // Scanning laser sweeps across the fan; the head turns to follow it.
       const s = 0.5 + 0.5 * Math.sin(state.clock * 1.7 + i * 2.1);
@@ -1215,13 +1215,13 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     canister.scale.set(1 - squeeze * 0.28, 1 + squeeze * 0.14, 1 + squeeze * 0.22);
     shell.rotation.set(spin*0.83, axis - spin, Math.sin(spin*1.3)*0.86);
     shell.scale.setScalar(1.35);
+    capsuleShadow.position.copy(at(point, 1));
+    capsuleShadow.scale.setScalar(1 - hop * 0.006);
+    capsuleShadow.material.opacity = 0.97 - hop * 0.004;
     if (landing) {
       canister.scale.y = 1 - 0.76 * smooth(state.phaseTime/0.05);
       return;
     }
-    capsuleShadow.position.copy(at(point, 1));
-    capsuleShadow.scale.setScalar(1 - hop * 0.006);
-    capsuleShadow.material.opacity = 0.97 - hop * 0.004;
     const pts = flightTrail(flight, state.phaseTime).map(p => ({ ...p.point, height: 11 + p.hop }));
     trailMat.opacity = Math.min(0.94, pts.length * 0.16);
     setLine(trail, pts, 11);
@@ -1299,10 +1299,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   function updateRunners(state: GameState, hero: boolean): void {
     const poses = squadPoses(state);
-    const cloud = state.resolution?.cloud;
     poses.forEach((p, i) => {
-      // Inside the cloud: draw faint, so "hidden" reads as hidden while the player can still count heads.
-      const hidden = !!cloud && Math.hypot(p.x - cloud.center.x, p.y - cloud.center.y) < cloud.radius;
       const line = seenLines[i];
       const bolt = boltLines[i];
       line.visible = false;
@@ -1329,9 +1326,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const cameraSide = Math.sign((camera.position.z - (p.y-CZ))*Math.cos(p.heading)
         - (camera.position.x - (p.x-CX))*Math.sin(p.heading));
       const side = [-1,1,-2,0,2][i] * cameraSide;
-      const raised = p.arrived && state.resolution && !hero
+      const raised = p.arrived && state.resolution && !hero && camera.position.y < 1200
         ? smooth((state.phase === 'result' ? 1 : state.phaseTime-state.resolution.runners[i].eventAt)/0.23)
-          * (2-side) * 10 : 0;
+          * (2-side) * 15 : 0;
       const lift = lifts[i];
       lift.visible = raised > 0;
       lift.position.y = 5+raised/2;
@@ -1341,19 +1338,20 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const drop = fall * fall;
       const settle = since > 0.34 ? Math.max(0, 1 - (since - 0.34) / 0.25) * Math.abs(Math.sin((since - 0.34) * 22)) * 0.12 : 0;
       const tip = drop * 1.5 - settle;
-      const bob = Math.abs(p.stride) * 4;
+      const stride = p.stride; const bob = Math.abs(stride) * 4;
       const dropIn = 1-arrival(state,0.22+i*0.065,0.44);
       r.fig.group.position.copy(at(p, (p.running || p.spotted ? 1 : 5) + raised + p.hop + bob + 134*dropIn));
       r.fig.head.rotation.y = p.glance + (hero ? 0.44 : 0);
       r.fig.head.rotation.z = p.spotted ? 0.32 : p.cheer*0.22;
       const blink = (state.clock+i*0.46+0.8)%3.1;
-      r.fig.smile.visible = !p.spotted;
+      r.fig.chin.position.y = -3.5 - p.cheer;
+      r.fig.tail.rotation.z = -0.32 + stride*0.32;
+      r.fig.plume.rotation.z = -0.68 + stride*0.2 + p.cheer*0.22;
       for (const eye of r.fig.eyes) {
-        eye.scale.y = p.spotted || blink < 0.09 ? 0.17 : 1;
+        eye.scale.y = p.spotted || blink < 0.09 ? 0.45 : 2.75;
         eye.rotation.x = p.cheer*0.22*Math.sign(eye.position.z);
       }
       r.fig.body.rotation.x = p.spotted ? Math.sin(fall*Math.PI)*1.36 : p.cheer*(2-i)*0.11;
-      const stride = p.stride;
       r.fig.body.scale.y = 1 - 0.18 * p.ready + (i<2 ? -0.08 : 0.055)*p.cheer;
       const turn = Math.atan2(camera.position.z - r.fig.group.position.z, camera.position.x - r.fig.group.position.x) - p.heading;
       const greeting = Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,p.cheer);
@@ -1365,27 +1363,25 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.legs[1].rotation.z = -stride * 0.8;
       r.fig.arms[0].rotation.z = -stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
       r.fig.arms[1].rotation.z = stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
-      r.fig.arms[0].rotation.x = 0.22 + p.cheer * (i%2 ? 1.1 : 2.15);
-      r.fig.arms[1].rotation.x = -0.22 - p.cheer * (i%3 ? 2.12 : 0.95);
-      const opacity = p.spotted || p.arrived || hero ? 1 : hidden ? 0.81 : 1;
-      for (const m of r.fig.mats) m.opacity = opacity;
-      r.fig.mats[0].color.set(p.spotted ? 0xffc2c7 : 0xf9fcff);
-      r.fig.mats[1].color.set(p.spotted ? 0xff5a6a : p.arrived ? 0x00b984 : 0x018bff);
-      r.fig.mats[4].color.set(p.spotted ? 0xff9c9f : CRESTS[i]);
-      r.fig.mats[3].emissiveIntensity = p.spotted ? 0 : hidden && !p.arrived ? 2.3 : 1.2;
-      r.fig.mats[1].emissive.set(p.spotted ? 0x740913 : p.arrived ? 0x006842 : 0x0052bc);
+      r.fig.arms[0].rotation.x = -0.18 - p.cheer * (i%2 ? 1.1 : 2.15);
+      r.fig.arms[1].rotation.x = 0.18 + p.cheer * (i%3 ? 2.12 : 0.95);
+      r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.65 : 0, state.clock * 4);
+      r.fig.down.color.set(p.spotted ? 0xff5265 : 0xffb22b);
+      r.fig.scarf.color.set(p.spotted ? 0xa61a43 : p.arrived ? 0x00b984 : 0x1260bf);
+      r.fig.crest.color.set(p.spotted ? 0xff9c9f : CRESTS[i]);
       r.shadow.position.copy(at({ x: p.x + 3, y: p.y + 4 }, p.running || p.spotted ? 2.5 : 6+raised));
       // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
-      r.halo.visible = show && (p.spotted || p.last || p.arrived);
+      const exposed = p.running && p.cover === 'exposed';
+      r.halo.visible = show && (exposed || p.spotted || p.last || p.arrived);
       const haloMat = r.halo.material as THREE.MeshBasicMaterial;
-      haloMat.color.set(p.spotted ? C.coral : p.last ? C.white : C.mint);
+      haloMat.color.set(p.spotted ? C.coral : exposed ? C.orange : p.last ? C.white : C.mint);
       haloMat.depthTest = false;
       r.halo.renderOrder = 8;
       r.halo.position.copy(at(p, 1+raised));
       const ringK = since < 0 ? 0 : Math.min(1, since / 0.3);
       r.halo.scale.setScalar(0.5 + 1.1 * (1 - Math.pow(1 - ringK, 3)));
       haloMat.opacity = p.last ? 0.92 : p.arrived ? 0.65 : 0.75 - 0.5 * ringK;
-      if (p.last || p.arrived) r.halo.scale.setScalar(p.last ? 1.2 : 0.54);
+      if (exposed || p.last || p.arrived) r.halo.scale.setScalar(exposed ? 0.67 : p.last ? 1.2 : 0.54);
       const tagEl = spotTags[i];
       tagEl.hidden = !p.outLabel;
       if (!tagEl.hidden) {

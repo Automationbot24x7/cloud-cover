@@ -12,14 +12,6 @@ import { CRESTS, squadPoses } from './squad';
 import { TIMING, arrival, smooth, type GameState } from './state';
 
 export const COLOR = {
-  bgTop: '#06122a',
-  bgBottom: '#0c2347',
-  grid: 'rgba(130, 180, 255, 0.05)',
-  arenaEdge: 'rgba(120, 180, 255, 0.35)',
-  blockTop: '#2b4b80',
-  blockBottom: '#1f3a68',
-  blockEdge: '#6f9fe6',
-  blockShadow: 'rgba(2, 8, 20, 0.5)',
   blue: '#19a7ff',
   cyan: '#7fe0ff',
   white: '#f4f9ff',
@@ -138,7 +130,7 @@ function drawBlocks(ctx: CanvasRenderingContext2D, state: GameState): void {
   });
 }
 
-function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState, poses: ReturnType<typeof squadPoses>): void {
   const { a, b } = state.level.crossing;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -154,7 +146,6 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.fillStyle = '#0f69c8';
   ctx.fillRect(0, -half, len, half * 2);
   ctx.strokeStyle = '#5cfbff';
-  ctx.lineWidth = 2;
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(0, -half);
@@ -183,17 +174,17 @@ function drawCrossing(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.globalAlpha = 1;
 
   // Safe pads: where the squad waits and where it is headed.
-  for (const x0 of [-70, len + 4]) {
+  for (const x0 of [-70, len]) {
     ctx.fillStyle = DAY.ink;
     ctx.strokeStyle = 'rgba(20, 100, 200, 0.8)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(x0, -44, 66, 88, 10);
+    ctx.roundRect(x0, -54, 70, 108, 10);
     ctx.fill();
     ctx.stroke();
   }
   ctx.restore();
-  squadPoses(state).forEach((pose,i) => {
+  poses.forEach((pose,i) => {
     for (const finish of [false,true]) {
       const p = padPosition(state.level.crossing,i,finish);
       ctx.beginPath();
@@ -552,36 +543,42 @@ function drawSquad(ctx: CanvasRenderingContext2D, state: GameState, poses: Retur
       ctx.arc(x, y, pose.last ? 23 : 15, 0, Math.PI * 2);
       ctx.stroke();
     }
-    const cloud = state.resolution?.cloud;
-    const hidden = cloud && !pose.arrived && Math.hypot(x-cloud.center.x,pose.y-cloud.center.y)<cloud.radius;
-    ctx.globalAlpha = hidden ? 0.72 : 1;
+    const hidden = pose.cover === 'inside' || pose.cover === 'behind';
+    if (running && pose.cover === 'exposed') {
+      ctx.strokeStyle = '#ff531c';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = pose.cover === 'inside' ? 0.36 : hidden ? 0.63 : 1;
     ctx.translate(x, y - 106*(1-arrival(state,0.22+i*0.065,0.44)));
     ctx.rotate(heading + Math.PI/2 + pose.glance*0.5 + pose.tumble*4.4);
     if (running) ctx.rotate(pose.stride * 0.12);
     ctx.scale(1+pose.ready*0.14,1-pose.ready*0.24-pose.tumble*0.4);
-    const tint = spotted ? COLOR.coral : pose.arrived ? '#00c699' : '#008aff';
+    const tint = spotted ? COLOR.coral : hidden ? '#09569b' : '#ffb825';
+    const oval = (x:number,y:number,w:number,h:number,fill:string) => {
+      ctx.beginPath();
+      ctx.ellipse(x,y,w,h,0,0,Math.PI*2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    oval(0,5,10,9,pose.arrived ? '#00cf98' : '#135de2');
     for (const side of [-1,1]) {
       const swing = side*pose.stride*7;
-      ctx.fillStyle = tint;
-      ctx.fillRect(side*5-2,4+swing,5,8);
-      ctx.fillStyle = 'white';
-      ctx.fillRect(side*(10+pose.cheer*4)-2,-2-swing-pose.cheer*(6+i),4,7);
+      oval(side*5,9+swing,3,5,'#ff5b19');
+      oval(side*(11+pose.cheer*2),2-swing-pose.cheer*6,3,6,'#fff4cc');
     }
-    ctx.beginPath();
-    ctx.roundRect(-10,-10,20,20,7);
-    ctx.fillStyle = tint;
-    ctx.fill();
-    ctx.strokeStyle = 'white';
-    ctx.lineWidth = 1.6;
+    oval(0,-2,12,11,tint);
+    ctx.strokeStyle = '#301c40';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
-    ctx.fillStyle = CRESTS[i];
-    ctx.fillRect(-3,0,6,10);
-    ctx.beginPath();
-    ctx.roundRect(-9,-10,18,9,4);
-    ctx.fillStyle = '#041735';
-    ctx.fill();
-    ctx.fillStyle = spotted ? COLOR.coral : '#acffff';
-    for (const side of [-1,1]) ctx.fillRect(side*4-1.5,-8,3,spotted ? 2 : 5);
+    for (const side of [-1,1]) {
+      oval(side*4.6,-6,5.6,5.5,'#fff6d8');
+      oval(side*5,-7,1.8,spotted ? 0.7 : 2.5,'#21132c');
+    }
+    oval(0,-12,3.7,3.4,'#ff5817');
+    oval(0,6,3.4,7,hidden ? COLOR.cyan : CRESTS[i]);
     ctx.restore();
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -662,13 +659,13 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, red
     ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
   }
   drawBackdrop(ctx, reduced ? 0 : state.clock,state.pro);
-  drawCrossing(ctx, state);
+  const poses = squadPoses(state);
+  drawCrossing(ctx, state, poses);
 
   const fanAlpha = arrival(state,0.36,0.42) * (state.resolution ? 0.76 : 1);
   drawDangerFans(ctx, state, fanAlpha);
   drawScanBeams(ctx, state, state.phase === 'aim' || state.phase === 'intro' ? fanAlpha : 0);
   drawBlocks(ctx, state);
-  const poses = squadPoses(state);
 
   drawWatchers(ctx, state);
   drawThrower(ctx, state);
