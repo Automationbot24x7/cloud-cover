@@ -8,6 +8,7 @@ import { chargeTone, sfx } from './audio';
 import { LEVELS, THROW, wallsOf, type Level } from './levels';
 import { RUN_TIERS, dayKey, isProRound, todaysRun } from './run';
 import { COLOR } from './render';
+import { openingTarget } from './aim';
 import { TIMING, type GameState, type Puff, type RoundResult } from './state';
 
 export { TAP_SECONDS } from '../core/charge';
@@ -174,7 +175,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.samples = crossingSamples(level);
     state.baseline = computeCoverage(level.watchers, state.samples, state.walls, []);
     const { a, b } = level.crossing;
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const mid = index === 0 && level.tier === 1 ? openingTarget(level) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const dx = mid.x - level.thrower.x;
     const dy = mid.y - level.thrower.y;
     const len = Math.hypot(dx, dy) || 1;

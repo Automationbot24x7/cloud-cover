@@ -16,7 +16,7 @@ export function showBanks(label: HTMLElement, flight: Flight | null, seconds: nu
 }
 
 /** Both screens count only the events already seen. Leave the label in a
- * fixed slot so the helmets stay put when the first runner finishes. */
+ * fixed slot so the faces stay put when the first runner finishes. */
 export function showTally(
   tally: HTMLElement, icons: HTMLCollection, label: HTMLElement, poses: SquadPose[], bounces: number,
 ): void {

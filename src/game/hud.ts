@@ -198,7 +198,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('hud').hidden = state.phase === 'attract' || state.phase === 'summary';
       if (el('hud').dataset.phase !== state.phase) el('hud').dataset.phase = state.phase;
       if (state.phase !== 'flight') timeUp.hidden = true;
-      score.textContent = Math.round(state.shownScore).toLocaleString('en-US');
+      const shown = Math.round(state.shownScore).toLocaleString('en-US');
+      if (score.textContent !== shown) score.textContent = shown;
       if (state.charging || state.phase !== 'aim') el('hold-hint').hidden = true;
       const flying = state.phase === 'flight';
       showBanks(banks, flying || state.phase === 'reveal' ? state.flight : null,
@@ -212,6 +213,12 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
         showTally(tally, icons, tallyLabel, squadPoses(state), state.resolution!.result.bounces);
       }
       if (state.phase === 'aim') {
+        const instruction = state.charging
+          ? state.live?.open === 0 ? 'RELEASE NOW' : 'STEER THE RING   /   RELEASE ON GREEN'
+          : state.roundIndex === 0 ? 'BLOCK THE LIGHT   /   HOLD TO CHARGE   /   RELEASE ON GREEN'
+          : 'AIM   /   HOLD TO CHARGE   /   RELEASE ON GREEN';
+        if (hint.textContent !== instruction) hint.textContent = instruction;
+        hint.classList.toggle('ready', state.charging && state.live?.open === 0);
         const race = chase(state.score, leader, totalRounds-state.roundIndex,
           isProRound(totalRounds-1,totalRounds), state.timeLeft/state.level.seconds);
         const goal = el('chase');
@@ -222,7 +229,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       }
       const seconds = el('seconds');
       seconds.hidden = state.phase !== 'aim';
-      seconds.textContent = Math.ceil(state.timeLeft) + 's';
+      const time = Math.ceil(state.timeLeft) + 's';
+      if (seconds.textContent !== time) seconds.textContent = time;
       seconds.classList.toggle('urgent', state.timeLeft <= 3);
       const share = state.phase === 'aim' ? Math.max(0, state.timeLeft / state.level.seconds) : state.phase === 'intro' ? 1 : 0;
       timerFill.style.transform = `scaleX(${share})`;
@@ -231,7 +239,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
 
     showAttract() {
       const leader = loadToday()[0];
-      el('best').textContent = `${totalRounds} ARENAS   /   ${leader ? "TODAY'S BEST   " + leader.name + '   ' + leader.score.toLocaleString('en-US') : "SET TODAY'S FIRST SCORE"}`;
+      el('best').textContent = `${totalRounds} ${totalRounds === 1 ? 'ARENA' : 'ARENAS'}   /   ${leader ? "TODAY'S BEST   " + leader.name + '   ' + leader.score.toLocaleString('en-US') : "SET TODAY'S FIRST SCORE"}`;
       summary.hidden = true;
       banner.hidden = true;
       toast.hidden = true;

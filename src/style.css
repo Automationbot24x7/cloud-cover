@@ -907,6 +907,7 @@ i {
 #hud::before { height:calc(99*var(--u)); }
 .score-value, .tally-label { font-style:normal; }
 .hint { font-size:calc(25*var(--u)); color:white; letter-spacing:.055em; bottom:calc(8*var(--u)); }
+.hint.ready { color:var(--mint); font-weight:800; }
 #round-no { font-size:calc(23*var(--u)); font-weight:700; color:var(--cyan); }
 #seconds { font:800 calc(40*var(--u))/1 var(--display); margin-right:1em; color:var(--cyan); }
 #seconds.urgent { color:#ff6e79; animation:beat .5s ease-in-out alternate infinite; }
