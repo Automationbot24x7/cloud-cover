@@ -174,6 +174,7 @@ interface WatcherRig {
 }
 
 export interface Renderer3D {
+  readonly texturesReady: Promise<void>;
   canvas: HTMLCanvasElement;
   /** Size the drawing buffer to the stage, in CSS pixels. */
   resize(width: number, height: number, dpr: number): void;
@@ -304,7 +305,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   const updateCamera = director(camera);
   rest(camera);
 
-  const loader = new THREE.TextureLoader();
+  const images = new THREE.LoadingManager();
+  const texturesReady = new Promise<void>(resolve => { images.onLoad = resolve; });
+  const loader = new THREE.TextureLoader(images);
   const tex = (url: string, repeat?: number): THREE.Texture => {
     const t = loader.load(url);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -1551,6 +1554,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   return {
     canvas,
+    texturesReady,
     resize(width, height, dpr) {
       cssW = width;
       cssH = height;

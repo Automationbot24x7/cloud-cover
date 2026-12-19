@@ -21,7 +21,8 @@ import { dayKey, parFor } from './game/run';
 import { createOperatorPanel } from './game/operator';
 import { drawFeathers } from './game/celebration';
 import { drawAim } from './game/aim';
-import { prepareDeck, renderWorld } from './game/render';
+import { drawCourier } from './game/portrait';
+import { prepareDeck, renderWorld, flatArtReady } from './game/render';
 import { createRenderer3D, type Renderer3D } from './game/render3d';
 import {
   initialLiveView,
@@ -32,6 +33,33 @@ import {
   type LiveMessage,
 } from './game/live';
 import { registerServiceWorker } from './pwa';
+
+// Paint the title before the synchronous renderer setup. A click while
+// the scene warms up belongs to the first round, even on a cold machine.
+const attractEl = document.getElementById('attract')!;
+const play = document.getElementById('play')!;
+let joined = false;
+function joinEarly(e: MouseEvent) {
+  if ((e.target as Element).closest('#motion')) return;
+  e.stopImmediatePropagation();
+  unlock();
+  joined = true;
+  play.textContent = 'JOINING...';
+}
+attractEl.addEventListener('click',joinEarly);
+const typeReady = Promise.allSettled([
+  document.fonts.load('italic 800 98px "Barlow Condensed"'),
+  document.fonts.load('800 29px "Barlow Condensed"'),
+  document.fonts.load('600 28px "Barlow Condensed"'),
+  document.fonts.load('500 27px Barlow'),
+]);
+drawCourier(document.getElementById('pilot') as HTMLCanvasElement, 4);
+await typeReady;
+document.body.classList.add('typeset');
+if (!document.hidden) {
+  // Let the compositor submit the illustrated frame before creating WebGL.
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
 
 const canvas = document.getElementById('world') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
@@ -324,7 +352,6 @@ motion.addEventListener('click', event => {
   setMotion(!reduced);
 });
 const demoTag = document.querySelector('.attract-demo-tag') as HTMLElement;
-const attractEl = document.getElementById('attract') as HTMLElement;
 let attractClock = 0;
 let demoOn = false;
 
@@ -436,9 +463,6 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-// The title uses italic display type. Load the upright HUD face too,
-// before the first aim label needs to measure and draw it on canvas.
-void document.fonts.load('800 29px "Barlow Condensed"', 'HOLD HERE 100%').catch(() => {});
 prepareAudio();
 resize();
 if (!r3d) prepareDeck(ctx);
@@ -446,4 +470,22 @@ hud.showAttract();
 onLiveSnapshotRequest(() => publishLiveSnapshot(liveSnapshot));
 sendLiveIdle();
 registerServiceWorker();
+await (r3d?.texturesReady ?? flatArtReady());
+// Draw one complete frame under the title art, including the effects warmup.
+if (r3d) r3d.render(hero.state,reduced,true);
+else {
+  ctx.setTransform(scale,0,0,scale,0,0);
+  renderWorld(ctx,hero.state,reduced,true);
+}
+last = performance.now();
+attractEl.removeEventListener('click',joinEarly);
+document.body.classList.remove('starting');
+const takeoff = document.getElementById('takeoff')!;
+// Removing the hidden pilot also stops its looping animation. Play can
+// interrupt the fade, in which case the transition event never fires.
+setTimeout(() => takeoff.remove(),450);
+if (joined) {
+  play.textContent = 'PLAY NOW';
+  play.click();
+}
 requestAnimationFrame(frame);

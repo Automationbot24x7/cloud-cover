@@ -41,6 +41,10 @@ const ART = {
   smoke: [loadImage(smokeAUrl), loadImage(smokeBUrl)],
 };
 
+export function flatArtReady() {
+  return Promise.allSettled([ART.sea, ...ART.smoke].map(image => image.decode()));
+}
+
 /** The flat safe mode's daylight palette: the same sunlit sky-deck as the 3D view, seen from straight above. */
 const DAY = {
   skyTop: '#a9cdee',

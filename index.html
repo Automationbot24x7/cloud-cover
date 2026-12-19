@@ -4,12 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#06122a" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2" />
+    <link rel="preload" as="image" crossorigin href="./src/assets/sky.jpg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <title>Cloud Cover</title>
     <meta name="description" content="A 90-second booth mini game: bank the smoke, hide the crossing, save the squad." />
   </head>
-  <body>
+  <body class="starting">
     <div id="stage">
       <canvas id="world" aria-label="Game field"></canvas>
 
@@ -65,6 +67,10 @@
       </div>
 
       <section class="overlay" id="attract">
+        <div id="takeoff" aria-hidden="true">
+          <div class="wind"></div>
+          <canvas id="pilot" width="840" height="840"></canvas>
+        </div>
         <div class="attract-main">
           <svg viewBox="0 0 176 90" class="emblem" aria-hidden="true">
             <path d="M41 66a21 21 0 0 1 0-42A34 34 0 0 1 104 30a18 18 0 0 1 9 36H41" fill="none" stroke="currentColor" stroke-width="7"/>

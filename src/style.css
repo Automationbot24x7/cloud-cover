@@ -13,7 +13,7 @@
   --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --body: 'Barlow', system-ui, sans-serif;
   /* One world unit in CSS pixels. Set from script so the HUD scales with the canvas. */
-  --u: 1px;
+  --u: min(.0625vw, .111111vh);
 }
 
 * {
@@ -889,6 +889,76 @@ i {
   cursor: pointer;
   background: linear-gradient(103deg,#03122a 5%,#062953f7 30%,#0c42795c 49%,transparent 67%);
   animation: none;
+}
+/* One title through startup and the live scene. The pilot can paint while
+   the GPU is building the diorama. Only transform and opacity animate. */
+#takeoff {
+  position:absolute; inset:0; pointer-events:none; overflow:hidden;
+  background:
+    radial-gradient(ellipse at 77% 41%,#45dcff 0%,transparent 42%),
+    linear-gradient(116deg,#03122a 6%,#062953 35%,#1157aa 65%,#319eef);
+  transition:opacity .25s ease-out .13s;
+}
+#takeoff::before, #takeoff::after {
+  content:''; position:absolute; inset:0;
+  background:
+    radial-gradient(ellipse 15% 27% at 100% 60%,#c1eaff 98%,transparent 100%),
+    radial-gradient(ellipse 16% 25% at 88% 80%,#c1eaff 98%,transparent 100%),
+    radial-gradient(ellipse 18% 25% at 67% 96%,#c1eaff 98%,transparent 100%),
+    radial-gradient(ellipse 23% 30% at 50% 122%,#c1eaff 98%,transparent 100%);
+  opacity:.32;
+}
+#takeoff::after { transform:translate(3%,10%); opacity:.67; }
+.wind {
+  position:absolute; left:41%; top:53%; width:45%; height:calc(8*var(--u));
+  background:linear-gradient(90deg, transparent, #bafaff); border-radius:50%;
+  box-shadow:calc(83*var(--u)) calc(72*var(--u)) #47e3ff7d,
+    calc(190*var(--u)) calc(-133*var(--u)) #96f4ff7a,
+    calc(24*var(--u)) calc(158*var(--u)) #d9fbff88;
+  transform:rotate(-17deg);
+}
+#pilot {
+  position:absolute; width:40%; left:53%; top:13%; z-index:1;
+  transform:rotate(-8deg);
+}
+.starting #motion { visibility:hidden; }
+.starting:not(.typeset) .attract-main { visibility:hidden; }
+body:not(.starting) #takeoff { opacity:0; }
+@media (prefers-reduced-motion: no-preference) {
+  #pilot {
+    animation:glide 1.65s ease-in-out infinite alternate;
+    transition:translate .34s cubic-bezier(.5,-.06,.75,.44);
+  }
+  body:not(.starting) #pilot { translate:132% -58%; }
+  .wind { animation:slip .74s linear infinite; }
+  .typeset #attract:not(.demo) .title span { animation:sweep-in .41s cubic-bezier(.17,.79,.29,1.23) both; }
+  .typeset #attract:not(.demo) .title span:last-child { animation-delay:.085s; }
+  #attract:not(.demo) #play { overflow:hidden; position:relative; }
+  #attract:not(.demo) #play::after {
+    content:''; position:absolute; top:-20%; bottom:-20%; width:21%; left:0;
+    background:linear-gradient(90deg,transparent,#fff9ccbe,transparent);
+    animation:gleam 2.35s ease-out infinite; pointer-events:none;
+  }
+  .reduced #play::after { display:none; }
+  .reduced #pilot { transition:none; translate:none !important; }
+}
+@keyframes glide {
+  from { transform:translate(-2%,3%) rotate(-11deg); }
+  to { transform:translate(2%,-3%) rotate(-4deg); }
+}
+@keyframes slip {
+  from { transform:translate(35%,-1500%) rotate(-17deg); opacity:0; }
+  25%,60% { opacity:.82; }
+  to { transform:translate(-12%,0) rotate(-17deg); opacity:0; }
+}
+@keyframes sweep-in {
+  from { transform:translateX(-27%) skewX(-8deg); opacity:0; }
+  48% { opacity:1; }
+  to { transform:none; opacity:1; }
+}
+@keyframes gleam {
+  0%,19% { transform:translateX(-150%) skew(-25deg); }
+  54%,100% { transform:translateX(610%) skew(-25deg); }
 }
 .attract-main {
   position:absolute;
