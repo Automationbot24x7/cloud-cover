@@ -132,3 +132,12 @@ export const smooth = (t: number) => {
 export function arrival(s: GameState, delay: number, span: number) {
   return s.phase === 'intro' ? smooth((s.phaseTime - delay) / span) : 1;
 }
+
+/** Follow the scored last arrival across the reveal to result transition. */
+export function finaleAge(s: GameState) {
+  const round = s.resolution;
+  if (!s.pro || round?.result.grade !== 3 || (s.phase !== 'reveal' && s.phase !== 'result')) return -1;
+  return s.phaseTime + (s.phase === 'result' ? TIMING.reveal : 0) - round.runners.at(-1)!.eventAt;
+}
+
+export const finalePush = (s: GameState) => smooth((finaleAge(s) - 0.1) / 1.12);

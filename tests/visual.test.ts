@@ -6,7 +6,7 @@ import { at, director, rest, chooseShot } from '../src/game/camera';
 import { billow, contacts } from '../src/game/bloom';
 import { readoutPosition } from '../src/game/readout';
 import { placing } from '../src/game/hud';
-import { TIMING, arrival } from '../src/game/state';
+import { TIMING, arrival, finaleAge, finalePush } from '../src/game/state';
 import { squadPoses } from '../src/game/squad';
 import { inset } from '../src/game/deck';
 
@@ -133,4 +133,54 @@ it('keeps the reveal outside the scoring clock and retains the fifth landing', (
   g.update(resolution.runners[4].eventAt + 0.13);
   expect(squadPoses(g.state).every(p=>p.arrived && p.cheer > 0 && p.hop > 20)).toBe(true);
   expect(g.state.timeLeft).toBe(remaining);
+});
+
+
+it.each([
+  ['far-shelf',1283.468,563.007,1920],
+  ['south-arc',551.798,331.984,2200],
+  ['reverse-arc',1088.779,402.691,1280],
+  ['crossfire',-68.827,482.236,2640],
+] as const)('frames all five on %s only after the final save', (id,x,y,distance) => {
+  const level = LEVELS.find(l => l.id === id)!;
+  const g = createGame({}, {maps:[level]});
+  const s = g.state;
+  g.start();
+  g.update(TIMING.intro);
+  s.pro = true;
+  g.pointer({x,y});
+  g.press();
+  g.update((distance-60)/1150);
+  g.release();
+  g.update(s.flightDuration);
+  const round = s.resolution!;
+  expect(round.result.grade).toBe(3);
+  const c = lens(), update = director(c);
+  g.update(round.runners.at(-1)!.eventAt-.01);
+  expect(finaleAge(s)).toBeLessThan(0);
+  expect(finalePush(s)).toBe(0);
+  g.update(TIMING.reveal-s.phaseTime);
+  expect(finaleAge(s)).toBeCloseTo(.44);
+  for (let i=0; i<42; i++) {
+    update(s,false,false);
+    for (const p of round.runners) {
+      for (const h of [5,115]) {
+        const v = at(p.position,h).project(c);
+        expect(Math.abs(v.x)).toBeLessThan(.94);
+        expect(v.y).toBeLessThan(.72);
+        expect(v.y).toBeGreaterThan(-.81);
+      }
+    }
+    g.update(1/30);
+  }
+  expect(finalePush(s)).toBe(1);
+  update(s,true,false);
+  const fixed = lens();
+  rest(fixed);
+  expect(c.matrixWorld).toEqual(fixed.matrixWorld);
+  s.pro = false;
+  expect(finalePush(s)).toBe(0);
+  s.pro = true;
+  round.result.grade = 2;
+  expect(finalePush(s)).toBe(0);
 });

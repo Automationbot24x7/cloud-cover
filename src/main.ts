@@ -19,6 +19,7 @@ import { loadToday } from './game/store';
 import { saveShot, selectShot, type Shot } from './game/replay';
 import { dayKey, parFor } from './game/run';
 import { createOperatorPanel } from './game/operator';
+import { drawFeathers } from './game/celebration';
 import { drawAim } from './game/aim';
 import { prepareDeck, renderWorld } from './game/render';
 import { createRenderer3D, type Renderer3D } from './game/render3d';
@@ -428,6 +429,7 @@ function frame(now: number): void {
       const p = renderer.project(point);
       return { x: p.x / unit, y: p.y / unit };
     });
+    if (!reduced && !title) drawFeathers(ctx,view);
   } else {
     renderWorld(ctx, view, reduced, title);
   }

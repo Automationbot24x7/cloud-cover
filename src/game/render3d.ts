@@ -28,7 +28,7 @@ import { padPosition } from '../core/resolution';
 import type { Cloud, Segment, SightLine, Vec } from '../core/types';
 import { ARENA, THROW, type Level } from './levels';
 import { CRESTS, squadPoses } from './squad';
-import { TIMING, arrival, smooth, type GameState } from './state';
+import { TIMING, arrival, smooth, finalePush, type GameState } from './state';
 
 const CX = 800;
 const CZ = 480;
@@ -256,6 +256,7 @@ function makeFigurine(overlay: boolean, index = 0) {
   for (const side of [-1,1]) {
     oval(head,cream,7.6,0,side*5.3, 4.8,7.4,6.9);
     eyes.push(oval(head,ink,11.8,1.4,side*5.9, 1.45,2.75,1.85));
+    oval(head,cream,13.14,2.43,side*5.9+.55, .48,.82,.64);
     oval(head,bill,10,-2,side*9.6, 1.4,1,2);
     const leg = new THREE.Group(), arm = new THREE.Group();
     body.add(leg,arm);
@@ -1385,7 +1386,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     boltLines.push(l);
   }
 
-  function updateRunners(state: GameState, hero: boolean): void {
+  function updateRunners(state: GameState, hero: boolean, reduced: boolean): void {
+    const photo = reduced || hero ? 0 : finalePush(state);
     const poses = squadPoses(state);
     poses.forEach((p, i) => {
       const line = seenLines[i];
@@ -1431,9 +1433,10 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const dropIn = 1-arrival(state,0.22+i*0.065,0.44);
       r.fig.group.position.copy(at(p, (p.running || p.spotted ? 1 : 5) + raised + p.hop + bob + 134*dropIn));
       r.fig.head.rotation.y = p.glance + (hero ? 0.44 : 0);
-      r.fig.head.rotation.z = p.spotted ? 0.32 : p.cheer*0.22;
+      const wave = photo * Math.sin(state.clock*12-i*1.6);
+      r.fig.head.rotation.z = p.spotted ? 0.32 : p.cheer*0.22 + wave*0.11;
       const blink = (state.clock+i*0.46+0.8)%3.1;
-      r.fig.chin.position.y = -3.5 - p.cheer;
+      r.fig.chin.position.y = -3.5 - p.cheer - photo*1.5;
       r.fig.tail.rotation.z = -0.32 + stride*0.32;
       r.fig.plume.rotation.z = -0.68 + stride*0.2 + p.cheer*0.22;
       for (const eye of r.fig.eyes) {
@@ -1452,8 +1455,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.legs[1].rotation.z = -stride * 0.8;
       r.fig.arms[0].rotation.z = -stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
       r.fig.arms[1].rotation.z = stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
-      r.fig.arms[0].rotation.x = -0.18 - p.cheer * (i%2 ? 1.1 : 2.15);
-      r.fig.arms[1].rotation.x = 0.18 + p.cheer * (i%3 ? 2.12 : 0.95);
+      r.fig.arms[0].rotation.x = -0.18 - p.cheer * (i%2 ? 1.1 : 2.15) - wave*0.47;
+      r.fig.arms[1].rotation.x = 0.18 + p.cheer * (i%3 ? 2.12 : 0.95) - wave*0.47;
       r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.6 : 0, state.clock * 4);
       r.fig.down.color.set(p.spotted ? 0xff5265 : 0xffb22b);
       r.fig.scarf.color.set(p.spotted ? 0xa61a43 : p.arrived ? 0x00b984 : 0x1260bf);
@@ -1588,7 +1591,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       updateAim(state);
       updateCanister(state);
       updateSmoke(state);
-      updateRunners(state,hero);
+      updateRunners(state,hero,reduced);
       depthCleared = false;
       updateEffects(state);
       if (reduced) flashLight.intensity = 0;

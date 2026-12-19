@@ -3,7 +3,7 @@ import type { Cloud, Vec } from '../core/types';
 import { raycast } from '../core/geom';
 import { padPosition } from '../core/resolution';
 import { wallsOf, type Level } from './levels';
-import { TIMING, smooth, arrival, type GameState } from './state';
+import { TIMING, smooth, arrival, finalePush, type GameState } from './state';
 
 export const at = (p: Vec, h = 0) => new Vector3(p.x - 800, h, p.y - 480);
 const polar = (yaw: number, tilt: number, distance: number) =>
@@ -117,6 +117,17 @@ export function director(camera: PerspectiveCamera) {
           range += (shot.range - range) * k;
           angle += (shot.angle - tilt) * k;
           yaw = shot.yaw * smooth((age - 0.06) / 0.82);
+
+          const photo = finalePush(s);
+          if (photo) {
+            // Keep the same shoulder so near and far rows never trade places.
+            const {a,b} = level.crossing;
+            const pad = centre(level,1 + 35 / Math.hypot(b.x-a.x,b.y-a.y));
+            pad.y = 61;
+            look.lerp(pad,photo);
+            range += (390-range)*photo;
+            angle += (1.06-angle)*photo;
+          }
         }
       }
       camera.position.copy(look).add(polar(yaw, angle, range));

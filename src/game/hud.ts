@@ -319,7 +319,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('hud').dataset.review = !cue ? '' : timedOut ? 'clock' : 'shot';
       el('advice').textContent = cue;
       toast.style.setProperty('--grade', GRADE_COLOR[result.grade]);
-      el('toast-grade').textContent = result.grade === 0 ? '' : GRADE_LABEL[result.grade];
+      el('toast-grade').textContent = result.grade === 0 ? '' :
+        result.pro && result.grade === 3 ? 'PERFECT FINAL' : GRADE_LABEL[result.grade];
       el('toast-out').textContent = result.saved === SQUAD_SIZE ? '' : `${SQUAD_SIZE-result.saved} EXPOSED`;
       el('toast-percent').textContent = `${Math.round(result.ratio * 100)}% HIDDEN`;
       el('toast-points').textContent = `+${result.points.toLocaleString('en-US')}`;
