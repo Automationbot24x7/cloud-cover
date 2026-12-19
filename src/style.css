@@ -970,7 +970,9 @@ i {
 #hud[data-phase=reveal]::before { display:none; }
 #hud:not([data-phase=aim]) .hint { visibility:hidden; transition:none; }
 #hud[data-phase=flight] .topbar, #hud[data-phase=flight]::before { display:none; }
-#hud.pro::before { background:linear-gradient(#102342 74%,#10234200); }
+#hud.pro::before { background:linear-gradient(#201943 74%,#20194300); }
+#hud.pro[data-phase=aim]::after { background:#201943; }
+.pro .banner { background:linear-gradient(105deg,#1b163df7,#352053f7); }
 .pro .pip.now { background:var(--amber); }
 .pro .banner-title { color:#ffd45d; }
 .timeup { top:15%; font-size:calc(56*var(--u)); }

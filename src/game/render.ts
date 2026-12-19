@@ -75,6 +75,14 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number, pro: boolean
 
   if (ART.sea.naturalWidth) ctx.drawImage(ART.sea,-100+Math.sin(clock*0.09)*76,-40,1800,1000);
   ctx.beginPath();
+  if (pro) {
+    const sky = ctx.createLinearGradient(0,0,0,900);
+    sky.addColorStop(0,'#5837a3bf');
+    sky.addColorStop(.56,'#ffb149af');
+    sky.addColorStop(1,'#bb3d71c0');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0,0,1600,900);
+  }
   ctx.roundRect(32,92,1536,778,22);
   ctx.fillStyle = DAY.slateBottom;
   ctx.fill();
@@ -88,12 +96,19 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, clock: number, pro: boolean
   }
 
   // The glass edge you bank off: a pale rail with a blue glass line inside it.
-  ctx.strokeStyle = DAY.rail;
+  if (pro) {
+    const dusk = ctx.createLinearGradient(80,100,1520,840);
+    dusk.addColorStop(0,'#ffa75459');
+    dusk.addColorStop(1,'#4c389f77');
+    ctx.fillStyle = dusk;
+    ctx.fillRect(ARENA.x,ARENA.y,ARENA.w,ARENA.h);
+  }
+  ctx.strokeStyle = pro ? '#ffb536' : DAY.rail;
   ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.roundRect(ARENA.x - 3, ARENA.y - 3, ARENA.w + 6, ARENA.h + 6, 8);
   ctx.stroke();
-  ctx.strokeStyle = DAY.railGlass;
+  ctx.strokeStyle = pro ? '#fff6ca' : DAY.railGlass;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.roundRect(ARENA.x + 2, ARENA.y + 2, ARENA.w - 4, ARENA.h - 4, 5);

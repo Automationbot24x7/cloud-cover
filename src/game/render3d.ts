@@ -328,6 +328,22 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
 
   // ---------- Lights: late-morning sun over a sea of clouds. ----------
   scene.background = skyTex;
+  // Switch skies without loading a texture or compiling a program mid-run.
+  const dusk = { value: 0 };
+  const horizon = document.createElement('canvas');
+  horizon.width = 2;
+  horizon.height = 256;
+  const sky = horizon.getContext('2d')!;
+  const sunset = sky.createLinearGradient(0,0,0,horizon.height);
+  sunset.addColorStop(0,'#483e8b');
+  sunset.addColorStop(0.47,'#ed879b');
+  sunset.addColorStop(0.68,'#ffda92');
+  sunset.addColorStop(1,'#bc749c');
+  sky.fillStyle = sunset;
+  sky.fillRect(0,0,horizon.width,horizon.height);
+  const evening = new THREE.CanvasTexture(horizon);
+  evening.colorSpace = THREE.SRGBColorSpace;
+  renderer.initTexture(evening);
   const skyLight = new THREE.HemisphereLight(0xcfe6ff, 0x96b1e2, 1.55);
   scene.add(skyLight);
   const moon = new THREE.DirectionalLight(0xfff1dc, 2.16);
@@ -361,16 +377,43 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   // A sea of clouds far below the deck.
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(4500, 2670),
-    new THREE.MeshBasicMaterial({ map: cloudSeaTex, color: 0xffffff, fog: false }),
+    new THREE.MeshBasicMaterial({ map: cloudSeaTex, transparent: true, depthWrite: false, fog: false }),
   );
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = -900;
+  sea.renderOrder = -100;
   scene.add(sea);
+
+  // Grade the distant clouds and the printed floor before lighting. Scanner
+  // cones, route colours and the live landing ring stay in their own palette.
+  sea.material.onBeforeCompile = shader => {
+    shader.uniforms.dusk = dusk;
+    shader.fragmentShader = 'uniform float dusk;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      if (dusk > .5) {
+        float l = dot(diffuseColor.rgb,vec3(.25,.55,.2));
+        vec3 clouds = mix(vec3(.055,.025,.24),vec3(.65,.12,.31),smoothstep(.05,.67,l));
+        clouds = mix(clouds,vec3(1.6,.76,.28),smoothstep(.47,.95,l));
+        diffuseColor.rgb = clouds;
+        vec2 edge = min(vMapUv,1.-vMapUv);
+        diffuseColor.a *= smoothstep(0.,.065,min(edge.x,edge.y));
+      }`);
+  };
+  floor.material.onBeforeCompile = shader => {
+    shader.uniforms.dusk = dusk;
+    shader.fragmentShader = 'uniform float dusk;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      if (dusk > .5) {
+        float shade = smoothstep(.03,.97,.64*vMapUv.x+.36*(1.-vMapUv.y));
+        diffuseColor.rgb *= mix(vec3(1.35,.87,.68),vec3(.36,.41,.93),shade);
+      }`);
+  };
 
   const ax0 = ARENA.x - CX;
   const ax1 = ARENA.x + ARENA.w - CX;
   const az0 = ARENA.y - CZ;
   const az1 = ARENA.y + ARENA.h - CZ;
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x497ca1, metalness: 0.48, roughness: 0.5 });
   const accent = new THREE.MeshBasicMaterial({ color: C.cyan, toneMapped:false });
   {
     // White ceramic rim over the recessed flotation frame.
@@ -406,7 +449,6 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       metalness: 0,
       depthWrite: false,
     });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x497ca1, metalness: 0.48, roughness: 0.5 });
     const H = 34;
     const T = 6;
     const edge = (w: number, d: number, x: number, z: number): void => {
@@ -933,7 +975,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
   const plume = new THREE.ShaderMaterial({
-    uniforms: { field:{value:field}, centres:{value:centres}, hits:{value:hits}, radius:{value:1}, age:{value:0} },
+    uniforms: { dusk, field:{value:field}, centres:{value:centres}, hits:{value:hits}, radius:{value:1}, age:{value:0} },
     vertexShader: `
       uniform highp sampler3D field;
       uniform float age;
@@ -952,7 +994,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       uniform highp sampler3D field;
       uniform vec3 hits[8];
       uniform vec4 centres[3];
-      uniform float radius, age;
+      uniform float radius, age, dusk;
       varying vec3 world, norm;
       void main() {
         vec3 view = normalize(cameraPosition-world);
@@ -979,6 +1021,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         vec3 color = mix(vec3(.02,.05,.26),vec3(.15,.47,1.),smoothstep(.0,.58,light));
         color = mix(color,vec3(1.,.975,.91),smoothstep(.29,1.05,light));
         color += vec3(.10,.24,.34)*rim;
+        if (dusk > .5) {
+          color = mix(vec3(.045,.018,.23),vec3(.36,.31,.97),smoothstep(.0,.55,light));
+          color = mix(color,vec3(1.,.87,.72),smoothstep(.35,.92,light));
+          color += vec3(.53,.24,.16)*rim;
+        }
         float fire = 0.;
         for(int i=0;i<8;i++) {
           vec3 delta = (world-hits[i])/radius;
@@ -1514,11 +1561,14 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     render(state, reduced=false, hero=false) {
       if (state.level.id !== levelId) buildLevel(state.level);
       if (!warmed) warmEffects();
+      dusk.value = state.pro ? 1 : 0;
+      scene.background = state.pro ? evening : skyTex;
+      railMat.emissive.set(state.pro ? 0xffa327 : 0);
       accent.color.set(state.pro ? 0xffbd2b : C.cyan);
       deckTrim.color.set(state.pro ? 0xffba22 : 0xc9e3f8);
       moon.color.set(state.pro ? 0xffcd99 : state.roundIndex < 2 ? 0xffefdc : 0xeff7ff);
       skyLight.color.set(state.pro ? 0xd8ddff : 0xc9e8ff);
-      sea.material.color.set(state.pro ? 0xffb98c : 0xb2daff);
+      sea.material.color.set(state.pro ? 0xffffff : 0xb2daff);
       sea.position.x = reduced ? 0 : Math.sin(state.clock*0.06)*270;
       skyTex.offset.x = reduced ? 0.09 : 0.09+0.064*Math.sin(state.clock*0.17);
       shells.forEach((shell,i) => shell.scale.y = Math.max(0.001,arrival(state,i*0.075,0.49)));
