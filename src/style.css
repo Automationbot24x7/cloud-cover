@@ -1016,6 +1016,13 @@ body:not(.starting) #takeoff { opacity:0; }
   background:#031934ed; border-bottom:calc(4*var(--u)) solid var(--cyan);
 }
 .banner-title { font-size:calc(78*var(--u)); }
+@media (prefers-reduced-motion: no-preference) {
+  .banner { animation:drop-in .28s cubic-bezier(.2,.7,.25,1.16) both; }
+}
+@keyframes drop-in {
+  from { transform:translateY(-36%) scale(.9); opacity:0; }
+  to { transform:none; opacity:1; }
+}
 #hud[data-phase=result] .topbar, #hud[data-phase=result] .timer { display:none; }
 .toast {
   top:0; display:flex; gap:calc(33*var(--u)); align-items:center; white-space:nowrap;

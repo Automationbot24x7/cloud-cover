@@ -7,6 +7,7 @@ import { initialLiveView, reduceLive } from '../src/game/live';
 import { spectatorPoses } from '../src/game/spectator';
 import { squadPoses } from '../src/game/squad';
 import { TIMING } from '../src/game/state';
+import { drawLaunch, followThrough } from '../src/game/launch';
 import { showBanks } from '../src/game/tally';
 
 vi.hoisted(() => vi.stubGlobal('Image', class {}));
@@ -130,4 +131,33 @@ it.each([16, 10, 90])('resolves five distinct beats at %i degrees on both screen
   }
   expect(encore).toHaveBeenCalledTimes(angle === 16 ? 1 : 0);
   expect(TIMING.reveal - s.phaseTime).toBeGreaterThan(0.4);
+});
+
+it('keeps the launch effects on the fired route, with no early bank glints', () => {
+  const g = prepare();
+  aim(g,5);
+  g.press();
+  g.update(1.6);
+  const s = g.state;
+  expect(followThrough(s)).toBe(0);
+  g.release();
+  const shot = s.flight!;
+  const hit = shot.impacts[0];
+  const ctx = new Proxy({}, {get: () => () => {}}) as CanvasRenderingContext2D;
+  const positions = () => {
+    const project = vi.fn((p:{x:number,y:number})=>p);
+    drawLaunch(ctx,s,project);
+    return project.mock.calls.map(([p])=>p);
+  };
+  expect(positions()).toEqual([shot.legs[0].from,shot.legs[0].to]);
+  g.update(.068);
+  expect(followThrough(s)).toBeCloseTo(1);
+  g.update(hit.at-s.phaseTime-.001);
+  expect(positions()).not.toContain(hit.point);
+  g.update(.002);
+  expect(positions()).toContain(hit.point);
+  g.update(shot.duration);
+  g.update(.28);
+  expect(followThrough(s)).toBe(0);
+  expect(positions()).toEqual([]);
 });

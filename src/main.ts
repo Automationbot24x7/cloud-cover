@@ -19,6 +19,7 @@ import { loadToday } from './game/store';
 import { saveShot, selectShot, type Shot } from './game/replay';
 import { dayKey, parFor } from './game/run';
 import { createOperatorPanel } from './game/operator';
+import { drawLaunch } from './game/launch';
 import { drawFeathers } from './game/celebration';
 import { drawAim } from './game/aim';
 import { drawCourier } from './game/portrait';
@@ -452,11 +453,15 @@ function frame(now: number): void {
     renderer.render(view, reduced, title);
     ctx.clearRect(0, 0, WORLD.w + 1, WORLD.h + 1);
     const unit = canvas.clientWidth / WORLD.w;
-    drawAim(ctx, view, point => {
-      const p = renderer.project(point);
+    const project = (point: Vec, height = 0) => {
+      const p = renderer.project(point,height);
       return { x: p.x / unit, y: p.y / unit };
-    });
-    if (!reduced && !title) drawFeathers(ctx,view);
+    };
+    drawAim(ctx,view,project);
+    if (!reduced && !title) {
+      drawLaunch(ctx,view,project);
+      drawFeathers(ctx,view);
+    }
   } else {
     renderWorld(ctx, view, reduced, title);
   }

@@ -1,3 +1,4 @@
+import { drawLaunch, followThrough } from './launch';
 import { drawFeathers } from './celebration';
 import { EDGE_SECONDS, flightPose, flightTrail, type Flight } from '../core/flight';
 import { drawAim } from './aim';
@@ -334,12 +335,13 @@ function drawWatchers(ctx: CanvasRenderingContext2D, state: GameState): void {
   });
 }
 
-function drawThrower(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawThrower(ctx: CanvasRenderingContext2D, state: GameState, reduced: boolean): void {
   const t = state.level.thrower;
   const dir = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
   const breathe = 0.5 + 0.5 * Math.sin(state.clock * 2.4);
   ctx.save();
-  ctx.translate(t.x, t.y);
+  const push = reduced ? 0 : 9*followThrough(state);
+  ctx.translate(t.x+Math.cos(dir)*push, t.y+Math.sin(dir)*push);
   if (state.charging) {
     const pull = 3 + 6 * state.charge / Math.max(1, state.preview.length);
     ctx.translate(-Math.cos(dir) * pull, -Math.sin(dir) * pull);
@@ -725,7 +727,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, red
   drawBlocks(ctx, state);
 
   drawWatchers(ctx, state);
-  drawThrower(ctx, state);
+  drawThrower(ctx, state, reduced);
   drawSweep(ctx, state);
   drawCloud(ctx, state);
 
@@ -733,6 +735,7 @@ export function renderWorld(ctx: CanvasRenderingContext2D, state: GameState, red
   drawSquad(ctx, state, poses, false, photo);
   drawSquad(ctx, state, poses, true, 0);
   if (state.charging) drawAim(ctx,state,undefined,spectator);
+  if (!reduced && !hero) drawLaunch(ctx,state);
   if (state.flight && (state.phase === 'flight' || state.phase === 'reveal')) {
     drawFlight(ctx, state.flight, state.phaseTime + (state.phase === 'flight' ? 0 : state.flight.duration));
   }

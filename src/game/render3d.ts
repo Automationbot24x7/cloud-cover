@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { deckPrint, blockPrint, inset } from './deck';
 import { billow, contacts } from './bloom';
+import { followThrough } from './launch';
 import { at, director, rest } from './camera';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -1259,10 +1260,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     });
   }
 
-  function updateAim(state: GameState): void {
+  function updateAim(state: GameState, reduced: boolean): void {
     const aiming = state.phase === 'aim';
 
     if (thrower && throwerArrow) {
+      const push = reduced ? 0 : followThrough(state);
       const t = state.level.thrower;
       const aimAngle = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
       throwerArrow.rotation.y = -aimAngle;
@@ -1272,10 +1274,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       throwerFigure.group.scale.setScalar(1.3 * (1-sink));
       throwerFigure.group.visible = sink < 1;
       throwerFigure.group.rotation.y = -aimAngle;
-      throwerFigure.body.rotation.z = pull * 0.27;
-      throwerFigure.body.scale.y = 1 - pull * 0.14;
-      throwerFigure.arms[0].rotation.z = -pull * 1.55;
-      throwerFigure.arms[1].rotation.z = pull * 0.85;
+      throwerFigure.group.position.y = 6 + push*12;
+      throwerFigure.body.rotation.z = pull*.35 - push*.57;
+      throwerFigure.body.scale.y = 1 - pull*.18 + push*.12;
+      throwerFigure.arms[0].rotation.z = -pull*1.55 + push*1.78;
+      throwerFigure.arms[1].rotation.z = pull*.85 - push*1.48;
       throwerArrow.visible = aiming || state.phase === 'intro';
     }
   }
@@ -1592,7 +1595,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       });
       updateCamera(state,reduced,hero);
       updateWatchers(state);
-      updateAim(state);
+      updateAim(state,reduced);
       updateCanister(state);
       updateSmoke(state);
       updateRunners(state,hero,reduced);
