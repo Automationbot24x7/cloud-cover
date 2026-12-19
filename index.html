@@ -88,42 +88,39 @@
       <section class="overlay" id="summary" hidden>
         <div class="summary-card">
           <div class="recap">
-            <div class="kicker" id="summary-kicker">RUN COMPLETE</div>
-            <div class="summary-rank" id="summary-rank">SMOKE PRO</div>
-            <div class="summary-stats">
-              <div class="stat">
-                <span class="stat-value" id="summary-score">0</span>
-                <span class="stat-label">POINTS</span>
-              </div>
-              <div class="stat">
-                <span class="stat-value" id="summary-saved">0/30</span>
-                <span class="stat-label">SAFE</span>
+            <div class="run-award">
+              <canvas id="portrait" width="600" height="600" aria-hidden="true"></canvas>
+              <div class="kicker" id="summary-kicker">RUN COMPLETE</div>
+              <div class="summary-rank" id="summary-rank"></div>
+              <div class="summary-stats">
+                <div class="stat"><span class="stat-value" id="summary-score"></span><span class="stat-label">POINTS</span></div>
+                <div class="stat"><span class="stat-value" id="summary-saved"></span><span class="stat-label">SAFE</span></div>
               </div>
             </div>
-            <div id="placing"></div>
-            <div id="target"></div>
-            <div class="summary-par" id="summary-par"></div>
             <div class="summary-rounds" id="summary-rounds"></div>
-
             <div id="mastery"></div>
-            <div id="best-shot"></div>
             <div id="breakdown"></div>
             <div id="improve"></div>
           </div>
-          <div class="entry" id="entry">
-            <div class="entry-label">ENTER YOUR TAG</div>
-            <div class="entry-slots" id="entry-slots"></div>
-            <div class="entry-keys" id="entry-keys"></div>
-            <button class="cta" id="save" type="button" disabled>SAVE SCORE</button>
-            <button id="skip" type="button">SKIP</button>
-            <div class="idle"><div class="idle-fill" id="entry-idle-fill"></div></div>
-          </div>
+          <div class="claim">
+            <div id="placing"></div>
+            <div id="target"></div>
+            <div class="summary-par" id="summary-par"></div>
+            <div class="entry" id="entry">
+              <div class="entry-label">ENTER YOUR TAG</div>
+              <div class="entry-slots" id="entry-slots"></div>
+              <div class="entry-keys" id="entry-keys"></div>
+              <button class="cta" id="save" type="button" disabled>SAVE SCORE</button>
+              <button id="skip" type="button">SKIP</button>
+              <div class="idle"><div class="idle-fill" id="entry-idle-fill"></div></div>
+            </div>
 
-          <div class="saved" id="saved" hidden>
-            <div class="saved-rank" id="saved-rank">#1 TODAY</div>
-            <ol class="board-list" id="summary-board"></ol>
-            <button class="cta" id="again" type="button">NEXT PLAYER</button>
-            <div class="idle"><div class="idle-fill" id="idle-fill"></div></div>
+            <div class="saved" id="saved" hidden>
+              <div class="saved-rank" id="saved-rank">#1 TODAY</div>
+              <ol class="board-list" id="summary-board"></ol>
+              <button class="cta" id="again" type="button">NEXT PLAYER</button>
+              <div class="idle"><div class="idle-fill" id="idle-fill"></div></div>
+            </div>
           </div>
         </div>
       </section>

@@ -3,8 +3,10 @@ import type { Receipt } from './live';
 import { GRADE_LABEL } from '../core/resolution';
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
-import { LEVELS, WORLD, type Level } from './levels';
+import { WORLD, type Level } from './levels';
+import { drawCourier } from './portrait';
 import { releaseMeter } from './meter';
+import { fillCard, nextThrow } from './recap';
 import { isProRound } from './run';
 import { squadPoses } from './squad';
 import { showBanks, showTally } from './tally';
@@ -164,7 +166,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     entry.hidden = true;
     saved.hidden = false;
     el('saved-rank').textContent = rank > 0 ? `${tag}   ·   #${rank} TODAY` : 'SCORE NOT SAVED';
-    if (rank > 0) el('placing').textContent = `#${rank} TODAY`;
+    if (rank > 0) el('placing').textContent = record ? 'NEW HIGH SCORE' : 'SCORE SAVED';
     else el('placing').textContent = 'UNRANKED';
     renderBoardRows(el('summary-board'), loadToday(), 5, rank ? at : undefined, true);
     idle = 0;
@@ -344,13 +346,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('target').textContent = rank > 1 && next > 1 ? fmt(gap)+' MORE FOR #'+next :
         rank === 1 ? 'NEXT TARGET   '+fmt(target) : 'TARGET   '+fmt(race.target!);
       parLine.textContent = par ? total === par ? 'ON PAR' : fmt(Math.abs(total-par))+(total>par?' ABOVE':' BELOW')+' PAR' : '';
-      el('best-shot').textContent = 'BEST THROW   /   '+LEVELS.find(l=>l.id===shot.levelId)?.title.toUpperCase()+'   ·   '+fmt(shot.points)+' PTS   ·   '+Math.round(shot.ratio*100)+'% HIDDEN';
+      drawCourier(el('portrait'),m.perfect);
       el('mastery').textContent = m.perfect+' PERFECT   /   '+(m.chain ?
-        'BEST CHAIN   '+m.chain+(m.chain === 1 ? ' BANK' : ' BANKS') : 'TRY A PERFECT BANK');
-      const weakest = results.reduce((a,b)=>a.ratio < b.ratio || (a.ratio === b.ratio && a.timeBonus <= b.timeBonus) ? a : b);
-      const map = LEVELS.find(l=>l.id===weakest.levelId)?.title.toUpperCase();
-      el('improve').textContent = weakest.ratio < 1 ? 'NEXT TIME   /   HIDE MORE OF '+map :
-        'NEXT TIME   /   THROW SOONER ON '+map;
+        'BEST CHAIN   '+m.chain+(m.chain === 1 ? ' BANK' : ' BANKS') : m.perfect ? 'DIRECT COVER' : 'HIDE ALL FIVE FOR PERFECT');
+      el('improve').textContent = nextThrow(results);
       el('breakdown').textContent = fmt(m.cover)+' COVER   +   '+fmt(m.speed)+' SPEED   +   '+fmt(m.banks)+' BANKS'+(m.extra ? '   +   '+fmt(m.extra)+' FINAL BONUS' : '');
       summaryAge = 0;
       parLine.dataset.beat = par && total >= par ? 'yes' : 'no';
@@ -363,13 +362,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('summary-rank').textContent = rankFor(finalSaved, squad);
       el('summary-score').textContent = total.toLocaleString('en-US');
       el('summary-saved').textContent = `${finalSaved}/${squad}`;
-      const rounds = el('summary-rounds');
-      rounds.replaceChildren();
-      for (const r of results) {
-        const pip = document.createElement('div');
-        pip.className = `pip g${r.grade}`;
-        rounds.append(pip);
-      }
+      fillCard(el('summary-rounds'), results, shot);
       tag = '';
       paintSlots();
       entry.hidden = false;

@@ -16,16 +16,17 @@
         <div id="stage-feed">
           <canvas id="live-canvas" width="1600" height="900" aria-label="Live arena"></canvas>
           <div id="finish" hidden>
+            <canvas id="victory" width="640" height="640" aria-hidden="true"></canvas>
             <span id="finish-label"></span>
             <strong id="headline"></strong>
             <div id="finish-score"></div>
             <b id="finish-stats"></b>
-            <span id="finish-best"></span>
           </div>
         </div>
         <footer>
           <div id="live-tally"><div class="tally-icons"><i></i><i></i><i></i><i></i><i></i></div>
             <b class="tally-label"></b></div>
+          <span id="finish-best" hidden></span>
           <div id="call"></div>
         </footer>
       </section>

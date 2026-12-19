@@ -11,6 +11,7 @@ import { GRADE_LABEL } from './core/resolution';
 import { renderBoardRows } from './game/boardRows';
 import { LEVELS } from './game/levels';
 import { initialLiveView, onLive, onLiveSnapshot, reduceLive, requestLiveSnapshot, type LiveView } from './game/live';
+import { drawCourier } from './game/portrait';
 import { prepareDeck } from './game/render';
 import { loadShot, replayLoop } from './game/replay';
 import { dayKey, isProRound, parFor, todaysRun } from './game/run';
@@ -73,17 +74,18 @@ function receive(view: LiveView) {
 function summary(v: LiveView) {
   const receipt = v.receipt;
   const stats = mastery(v.results);
+  drawCourier(el('victory') as HTMLCanvasElement, stats.perfect);
   const record = v.leader !== null && v.totalScore > v.leader;
   const label = v.practice ? 'RUN COMPLETE' : receipt ? receipt.record ? 'NEW HIGH SCORE' : 'SCORE SAVED' :
     v.entry === 'failed' ? 'SCORE NOT SAVED' : record ? 'NEW HIGH SCORE' : 'RUN COMPLETE';
   put('finish-label', label);
   put('headline', v.practice ? 'UNRANKED' : receipt ? receipt.name + '   ·   #' + receipt.rank + ' TODAY' :
-    v.entry === 'failed' ? 'UNRANKED' : 'ENTER YOUR TAG');
+    v.entry === 'failed' ? 'UNRANKED' : 'YOUR SCORE');
   el('finish').dataset.saved = String(!!receipt);
   put('finish-score', fmt(v.totalScore));
-  put('finish-stats', v.saved + '/' + v.squad + ' SAFE   ·   ' + stats.perfect + ' PERFECT   ·   ' + 'BEST CHAIN   ' + stats.chain + (stats.chain === 1 ? ' BANK' : ' BANKS'));
+  put('finish-stats', v.saved + '/' + v.squad + ' SAFE   /   ' + stats.perfect + ' PERFECT');
   put('finish-best', receipt?.highlight ? 'SHOT OF THE DAY   /   ' + receipt.name :
-    stats.best ? 'BEST THROW   /   ' + LEVELS.find(l=>l.id===stats.best?.levelId)?.title + '   ·   ' + fmt(stats.best.points) + ' POINTS' : '');
+    stats.best?.points ? 'BEST THROW   /   ' + LEVELS.find(l=>l.id===stats.best?.levelId)?.title + '   ·   ' + fmt(stats.best.points) + ' POINTS' : '');
 }
 
 function draw(now: number) {
@@ -117,6 +119,7 @@ function draw(now: number) {
     el('finish').hidden = !end;
     el('live-canvas').hidden = end;
     tally.hidden = end;
+    el('finish-best').hidden = !end;
     if (end) summary(v);
   }
   const done = result ? index+1 : index;
