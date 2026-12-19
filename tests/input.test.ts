@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { chargeAt, CHARGE_SPEED, PRESS_BUFFER, retimeCharge, TAP_SECONDS } from '../src/core/charge';
+import { chargeAt, CHARGE_SPEED, retimeCharge, TAP_SECONDS } from '../src/core/charge';
 import { createGame } from '../src/game/game';
 import { bindInput } from '../src/game/input';
 import { LEVELS, THROW, WORLD } from '../src/game/levels';
@@ -71,8 +71,8 @@ function setup(introLeft = 0) {
   return { game, input, send, doc, s: game.state };
 }
 
-it('buffers only a still-held press in the last part of the intro', () => {
-  const { game, send, s } = setup(PRESS_BUFFER + 0.05);
+it('a press released during the intro never spends a throw', () => {
+  const { game, send, s } = setup(0.29);
   send('pointerdown', 1000);
   game.update(0.1);
   send('pointerup', 1100);
@@ -134,4 +134,27 @@ it('uses event time for taps and commits only the last rendered aim on a slow fr
   expect(s.thrown).toBe(preview);
   expect(s.aim.y).toBe(650);
   expect(s.phase).toBe('flight');
+});
+
+it.each([0.3, 0.7, 1.1])('accepts a continuous hold %ss before aim without charging during the intro', left => {
+  const { s, game, send } = setup(left);
+  send('pointerdown', 1000);
+  game.update(left-0.05, 1+left-0.05);
+  expect(s).toMatchObject({ queued:true, charging:false, phase:'intro', charged:null });
+  game.update(0.06, 1+left+0.01);
+  expect(s).toMatchObject({ queued:false, charging:true, phase:'aim', charge:min, timeLeft:s.level.seconds });
+  game.update(0.4, 1+left+0.41);
+  const preview = s.charged;
+  expect(s.charge).toBeCloseTo(min+0.4*CHARGE_SPEED);
+  send('pointerup', 1000*(1+left+0.41));
+  expect(s.phase).toBe('flight');
+  expect(s.thrown).toBe(preview);
+});
+
+it.each(['pointerup','pointercancel','blur','lostpointercapture'])('%s clears a queued press before aim', type => {
+  const { s, game, send } = setup(1.1);
+  send('pointerdown', 1000);
+  send(type, 1130);
+  game.update(1.2, 2.2);
+  expect(s).toMatchObject({ phase:'aim', queued:false, charging:false, charged:null, thrown:null });
 });

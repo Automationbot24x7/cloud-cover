@@ -67,6 +67,8 @@ export interface GameState {
   aimed: boolean;
   /** The longest possible throw in the aimed direction. The charge marker travels along it. */
   preview: ThrowResult;
+  /** A press held during the fly-in starts at minimum power when aim opens. */
+  queued: boolean;
   /** True while the button is held and power is building. */
   charging: boolean;
   /** Touch point in logical stage coordinates, for keeping the label clear. */

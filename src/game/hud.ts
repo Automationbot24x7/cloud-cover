@@ -53,7 +53,7 @@ export function rankFor(saved: number, squad: number): string {
 export interface Hud {
   /** Per-frame refresh of the numbers that animate. */
   frame(state: GameState): void;
-  /** Pulse a "HOLD" ring at this stage position (CSS pixels) after a quick tap. */
+  /** Explain a quick tap near the pointer without covering its target. */
   showHold(x: number, y: number): void;
   /** Flash "TIME'S UP" when the round timer runs out. */
   showTimeUp(): void;
@@ -205,6 +205,12 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       if (state.phase !== 'flight') timeUp.hidden = true;
       const shown = Math.round(state.shownScore).toLocaleString('en-US');
       if (score.textContent !== shown) score.textContent = shown;
+      if (state.phase === 'intro') {
+        const brief = el('banner-brief');
+        const text = state.queued ? 'Keep holding. Charge starts when the banner lifts.' : state.level.brief;
+        if (brief.textContent !== text) brief.textContent = text;
+        brief.classList.toggle('queued',state.queued);
+      }
       if (state.charging || state.phase !== 'aim') el('hold-hint').hidden = true;
       const flying = state.phase === 'flight';
       showBanks(banks, flying || state.phase === 'reveal' ? state.flight : null,
@@ -281,8 +287,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     showHold(x, y) {
       const hold = el<HTMLDivElement>('hold-hint');
       const unit = el('stage').getBoundingClientRect().width / WORLD.w;
-      hold.style.left = `${Math.max(60*unit,Math.min(x,1540*unit))}px`;
-      hold.style.top = `${Math.max(144*unit,Math.min(y,718*unit))}px`;
+      const left = Math.max(162, Math.min(x/unit, WORLD.w-162));
+      const top = Math.max(124, Math.min(y/unit, 788));
+      hold.style.left = `${left*unit}px`;
+      hold.style.top = `${(top + (top < 204 ? 92 : -92))*unit}px`;
       restartAnimation(hold);
     },
 

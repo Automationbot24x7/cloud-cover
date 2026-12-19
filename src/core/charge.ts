@@ -1,7 +1,6 @@
 /** Distance along the route per second outside the two turnarounds. */
 export const CHARGE_SPEED = 1150;
 export const TAP_SECONDS = 0.25;
-export const PRESS_BUFFER = 0.24;
 // A capped path may end on a scored wall. Make that exact endpoint
 // reachable for several frames, even at 30 Hz.
 const HOLD = 0.095 * CHARGE_SPEED;

@@ -787,38 +787,22 @@ i {
   100% { opacity: 0; }
 }
 
-/* A quick tap does not throw: a ring pulses at the pointer to say "hold". */
+.banner-brief.queued { color:var(--mint); }
 .hold-hint {
-  position: absolute;
-  width: calc(var(--u) * 110);
-  height: calc(var(--u) * 110);
-  margin: calc(var(--u) * -55) 0 0 calc(var(--u) * -55);
-  border-radius: 50%;
-  border: calc(var(--u) * 5) solid var(--cyan);
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  animation: hold-pulse 1.4s ease-out forwards;
-}
-.hold-hint span {
-  margin-top: calc(var(--u) * 150);
-  padding: calc(var(--u) * 3) calc(var(--u) * 12);
-  border-radius: calc(var(--u) * 6);
-  background: var(--cyan);
-  color: #04101f;
-  font-family: var(--display), sans-serif;
-  font-weight: 800;
-  font-size: calc(var(--u) * 24);
-  letter-spacing: 0.14em;
-  white-space: nowrap;
+  position:absolute;
+  transform:translate(-50%,-50%);
+  background:#061933;
+  color:white;
+  border-bottom:calc(4*var(--u)) solid var(--cyan);
+  border-radius:calc(9*var(--u));
+  padding:.18em .55em;
+  font:800 calc(29*var(--u))/1.25 var(--display);
+  white-space:nowrap;
+  animation:hold-pulse 1.45s ease-out forwards;
 }
 @keyframes hold-pulse {
-  0% { opacity: 0; transform: scale(0.4); }
-  15% { opacity: 1; transform: scale(1); }
-  35% { transform: scale(0.85); }
-  55% { transform: scale(1); }
-  80% { opacity: 1; }
-  100% { opacity: 0; transform: scale(1.1); }
+  0%,78% { opacity:1; }
+  100% { opacity:0; }
 }
 
 /* Title-screen demo: the title steps aside while the game plays one throw by itself. */

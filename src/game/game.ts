@@ -1,4 +1,4 @@
-import { chargeAt, retimeCharge, PRESS_BUFFER, TAP_SECONDS } from '../core/charge';
+import { chargeAt, retimeCharge, TAP_SECONDS } from '../core/charge';
 import { flightPose, makeFlight } from '../core/flight';
 import { aimPoint, computeThrow } from '../core/throw';
 import { resolveRound } from '../core/resolution';
@@ -121,6 +121,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     aim: { x: 0, y: 0 },
     aimed: false,
     preview: { path: [first.thrower, first.thrower], landing: first.thrower, bounces: 0, contacts: [], length: 0 },
+    queued: false,
     charging: false,
     touch: null,
     charged: null,
@@ -151,7 +152,6 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   let pressedAt = 0;
   let cycleStart = 0;
   let cycleTop = 0;
-  let buffered = false;
   /** Sound cues already played this round, so each fires once. */
   let goPlayed = false;
   let outcomesPlayed = 0;
@@ -187,7 +187,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.charge = THROW.minRange;
     state.chargeDir = 1;
     state.live = null;
-    buffered = false;
+    state.queued = false;
     state.touch = null;
     state.charged = null;
     state.thrown = null;
@@ -251,7 +251,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   // playback uses the same interface with the simulation clock by default.
   function press(now = state.clock): void {
     if (state.phase === 'intro') {
-      buffered = TIMING.intro - state.phaseTime <= PRESS_BUFFER;
+      state.queued = true;
       return;
     }
     if (state.phase !== 'aim' || state.charging) return;
@@ -264,7 +264,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   }
 
   function cancel(): void {
-    buffered = false;
+    state.queued = false;
     state.touch = null;
     if (!state.charging) return;
     state.charging = false;
@@ -277,7 +277,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
   }
 
   function release(now = state.clock): void {
-    buffered = false;
+    state.queued = false;
     state.touch = null;
     if (state.phase !== 'aim' || !state.charging) return;
     if (now < pressedAt + TAP_SECONDS || !state.charged) {
@@ -346,8 +346,8 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
         if (state.phaseTime >= TIMING.intro) {
           setPhase('aim');
           hooks.onAim?.();
-          if (buffered) {
-            buffered = false;
+          if (state.queued) {
+            state.queued = false;
             press(now);
             charge(now);
           }
