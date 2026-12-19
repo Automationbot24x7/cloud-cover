@@ -62,14 +62,18 @@ export function replayLoop(shot: DailyShot | null) {
   const start: LiveView = { ...initialLiveView(), status: 'flying', flight, levelId: level.id,
     roundIndex: saved ? shot!.index : 0, roundTotal: round.result.pro ? shot!.index + 1 : 0 };
   const duration = flight.duration + TIMING.reveal;
+  const speed = 0.62, lead = 0.45;
   return {
+    // Open a newly connected display on a real crossing, exercising
+    // smoke, contacts and the tally before anyone takes a turn.
+    crossingAt: (lead + flight.duration + TIMING.runStart + 0.55) / speed,
     tag: saved ? shot!.tag : null,
     result: round.result,
     sample(seconds: number): LiveView {
-      const t = seconds * 0.62 % (duration + 1.35) - 0.45;
+      const t = seconds * speed % (duration + 1.35) - lead;
       // Bring the deck in before each replay. This also exercises the
       // entrance effects on the booth GPU before the first visitor plays.
-      if (t < 0) return { ...start, status: 'intro', flight: null, elapsed: (1+t/0.45)*TIMING.intro };
+      if (t < 0) return { ...start, status: 'intro', flight: null, elapsed: (1+t/lead)*TIMING.intro };
       if (t < flight.duration) return { ...start, elapsed: t };
       const landed = { ...start, resolution: round, cloud: round.cloud };
       if (t < duration) return { ...landed, status: 'crossing', elapsed: t - flight.duration };

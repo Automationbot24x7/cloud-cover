@@ -7,7 +7,7 @@ export function deckPrint() {
   const { w, h } = ARENA;
   canvas.width = w * 2;
   canvas.height = h * 2;
-  const g = canvas.getContext('2d')!;
+  const g = canvas.getContext('2d', { willReadFrequently:true })!;
   g.scale(2,2);
   const coat = g.createRadialGradient(760,380,70,760,380,890);
   coat.addColorStop(0,'#e0eef6');
@@ -57,7 +57,7 @@ export function blockPrint() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
-  const g = canvas.getContext('2d')!;
+  const g = canvas.getContext('2d', { willReadFrequently:true })!;
   const coat = g.createLinearGradient(0,0,70,256);
   coat.addColorStop(0,'#345581');
   coat.addColorStop(1,'#132c52');

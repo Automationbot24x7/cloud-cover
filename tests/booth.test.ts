@@ -88,7 +88,13 @@ it('replays exact contacts, flight clock, coverage, points and arrivals after a 
   expect(loadShot('today')).toBeNull();
   data.set(SHOT_KEY,'broken');
   expect(loadShot('today')).toBeNull();
-  expect(replayLoop(null).sample(4).resolution?.result.saved).toBe(5);
+  const house = replayLoop(null);
+  for (const show of [house, loop]) {
+    const frame = show.sample(show.crossingAt);
+    expect(frame.status).toBe('crossing');
+    expect(frame.resolution?.result).toEqual(show.result);
+  }
+  expect(house.sample(4).resolution?.result.saved).toBe(5);
 });
 
 it('never promotes uncommitted tags or leaks late percentages across a snapshot',()=>{

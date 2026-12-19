@@ -1407,11 +1407,12 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.arms[1].rotation.z = stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
       r.fig.arms[0].rotation.x = -0.18 - p.cheer * (i%2 ? 1.1 : 2.15);
       r.fig.arms[1].rotation.x = 0.18 + p.cheer * (i%3 ? 2.12 : 0.95);
-      r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.72 : 0, state.clock * 4);
+      r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.6 : 0, state.clock * 4);
       r.fig.down.color.set(p.spotted ? 0xff5265 : 0xffb22b);
       r.fig.scarf.color.set(p.spotted ? 0xa61a43 : p.arrived ? 0x00b984 : 0x1260bf);
       r.fig.crest.color.set(p.spotted ? 0xff9c9f : CRESTS[i]);
       r.shadow.visible = show && p.cover !== 'inside';
+      (r.shadow.material as THREE.MeshBasicMaterial).opacity = p.cover === 'behind' ? 0.28 : 0.72;
       r.shadow.position.copy(at({ x: p.x + 3, y: p.y + 4 }, p.running || p.spotted ? 2.5 : 6+raised));
       // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
       const exposed = p.running && p.cover === 'exposed';

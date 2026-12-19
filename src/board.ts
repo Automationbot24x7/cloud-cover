@@ -27,7 +27,9 @@ function put(id: string, value: string) {
   if (node.textContent !== value) node.textContent = value;
 }
 const canvas = el('live-canvas') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d', {alpha:false})!;
+// Prefer a CPU-backed canvas on the auxiliary screen. Compiling the
+// first clipped gradients on the shared GPU can stall the player's view.
+const ctx = canvas.getContext('2d', {alpha:false, willReadFrequently:true})!;
 const studio = el('studio');
 const tally = el('live-tally');
 const icons = tally.querySelector('.tally-icons')!.children;
@@ -37,7 +39,7 @@ let live = initialLiveView();
 let date = dayKey();
 let par = parFor(todaysRun(LEVELS, date));
 let replay = replayLoop(loadShot());
-let replayStart = performance.now();
+let replayStart = performance.now() - replay.crossingAt*1000;
 let table = '';
 let prior = '';
 
@@ -138,9 +140,9 @@ function draw(now: number) {
       v.totalScore >= par ? (v.totalScore === par ? 'ON PAR' : fmt(v.totalScore-par)+' ABOVE PAR') : fmt(par-v.totalScore)+' BELOW PAR';
   } else {
     const poses = drawSpectator(ctx,level,v,now/1000,reduced.matches);
-    showTally(tally,icons,label,poses,banks);
+    const waiting = !result && (!crossing || t < TIMING.runStart);
+    showTally(tally,icons,label,poses,banks,waiting);
     last = poses.some(p=>p.last);
-    if ((!crossing && !result) || (crossing && t < TIMING.runStart)) label.textContent = 'SQUAD';
     if (result) call = Math.round(result.ratio*100)+'% HIDDEN   /   +'+fmt(result.points);
     else if (last) call = 'ONE RUNNER LEFT';
     else if (crossing && t >= TIMING.runStart) {

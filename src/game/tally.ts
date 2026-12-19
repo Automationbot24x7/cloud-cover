@@ -18,7 +18,7 @@ export function showBanks(label: HTMLElement, flight: Flight | null, seconds: nu
 /** Both screens count only the events already seen. Leave the label in a
  * fixed slot so the faces stay put when the first runner finishes. */
 export function showTally(
-  tally: HTMLElement, icons: HTMLCollection, label: HTMLElement, poses: SquadPose[], bounces: number,
+  tally: HTMLElement, icons: HTMLCollection, label: HTMLElement, poses: SquadPose[], bounces: number, waiting = false,
 ): void {
   let safe = 0;
   let done = 0;
@@ -28,7 +28,7 @@ export function showTally(
     if (p.arrived) safe++;
     if (p.spotted || p.arrived) done++;
   });
-  const text = done === 0 ? 'GO!' : `${safe}/${poses.length} SAFE`;
+  const text = waiting ? 'SQUAD' : done === 0 ? 'GO!' : `${safe}/${poses.length} SAFE`;
   if (label.textContent !== text) label.textContent = text;
   const all = safe === poses.length;
   const rare = String(all && bounces >= 2);

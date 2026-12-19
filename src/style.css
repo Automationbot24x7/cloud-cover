@@ -950,14 +950,16 @@ i {
 .timeup { top:15%; font-size:calc(56*var(--u)); }
 .tally-icons i:not(.spotted,.safe) { color:#fff5c7; background:#ffab24; }
 .tally-icons i:not(.spotted)::before {
-  inset:20% 5% 5%;
-  border-radius:50%;
-  background:
-    radial-gradient(ellipse 17% 17% at 50% 74%,#ff6621 95%,transparent),
-    radial-gradient(ellipse 34% 52% at 32% 50%,#fff6da 96%,transparent),
-    radial-gradient(ellipse 34% 52% at 68% 50%,#fff6da 96%,transparent);
+  inset:19% 6% 6%;
+  border-radius:52% 52% 45% 45%;
+  background:#fff6da;
 }
-.tally-icons i:not(.spotted)::after { top:37%; width:48%; border-color:#21132c; border-radius:25%; }
+.tally-icons i:not(.spotted)::after {
+  top:34%; width:48%; height:28%;
+  border-color:#21132c;
+  border-radius:30%;
+  box-shadow:0 calc(9*var(--u)) 0 calc(-2*var(--u)) #ff681c;
+}
 
 #summary { background:linear-gradient(115deg,#051833fc 38%,#022759de 38.1%,#021633f5); }
 .summary-card { width:94%; display:grid; grid-template-columns:1fr 1fr; align-items:center; }
