@@ -31,6 +31,10 @@ export function chase(score: number, leader: number | null, remaining: number, h
   return { target, need, ceiling, outOfReach: need > ceiling };
 }
 
+export function nextTarget(score: number, par = 0) {
+  return Math.max(score+1, par);
+}
+
 export function chainName(count: number) {
   return ['', 'BANK SHOT', 'DOUBLE BANK', 'TRIPLE BANK'][count] ?? count + ' BANKS';
 }

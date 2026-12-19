@@ -1,10 +1,11 @@
-import { chainName, chase, mastery } from '../core/competition';
+import { chainName, chase, mastery, nextTarget } from '../core/competition';
 import type { Receipt } from './live';
 import { GRADE_LABEL } from '../core/resolution';
 import { sfx } from './audio';
 import { renderBoardRows } from './boardRows';
 import { WORLD, type Level } from './levels';
 import { drawCourier } from './portrait';
+import { routeCue } from './routeCue';
 import { releaseMeter } from './meter';
 import { fillCard, nextThrow } from './recap';
 import { isProRound } from './run';
@@ -29,7 +30,7 @@ const SAVED_IDLE = 10;
 export function placing(total: number, scores: number[], par?: number) {
   const ahead = scores.filter(n => n >= total);
   const rank = ahead.length + 1;
-  const target = ahead.length ? ahead[ahead.length-1] + 1 : Math.max(total+1,par ?? 0);
+  const target = ahead.length ? ahead[ahead.length-1] + 1 : nextTarget(total,par);
   const next = scores.filter(n => n >= target).length + 1;
   return { rank, next, gap: target-total, target };
 }
@@ -219,7 +220,8 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       if (state.phase === 'aim') {
         const hasGreen = meter(state);
         const instruction = state.charging && state.live?.open === 0 ? 'RELEASE NOW' :
-          !hasGreen ? 'AIM FOR GREEN' : state.charging ? 'RELEASE ON GREEN' : 'HOLD TO CHARGE';
+          !state.charging ? (hasGreen || state.timeLeft <= 2 ? 'HOLD TO CHARGE' : 'AIM FOR GREEN') :
+          hasGreen ? 'RELEASE ON GREEN' : state.timeLeft <= 2 && state.live?.cloud ? 'RELEASE FOR COVER' : 'STEER FOR GREEN';
         if (hint.textContent !== instruction) hint.textContent = instruction;
         hint.classList.toggle('ready', state.charging && state.live?.open === 0);
         const race = chase(state.score, leader, totalRounds-state.roundIndex,
@@ -271,6 +273,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       el('banner-brief').textContent = level.brief;
       banner.hidden = false;
       roundTitle.textContent = level.title;
+      el('route-cue').textContent = routeCue(level);
       pips.querySelectorAll('.pip').forEach((p, i) => p.classList.toggle('now', i === index));
       hint.style.opacity = '0';
     },

@@ -1,5 +1,6 @@
 import { SQUAD_SIZE, type RoundResult } from '../core/resolution';
 import { LEVELS } from './levels';
+import { routeCue } from './routeCue';
 
 function course(r: RoundResult) {
   return LEVELS.find(l => l.id === r.levelId)!;
@@ -9,7 +10,7 @@ export function nextThrow(results: RoundResult[]) {
   const weakest = results.reduce((a,b) => a.ratio < b.ratio ||
     (a.ratio === b.ratio && a.timeBonus <= b.timeBonus) ? a : b);
   const level = course(weakest);
-  const cue = weakest.ratio < 1 ? level.brief :
+  const cue = weakest.ratio < 1 ? routeCue(level)+'   /   RELEASE ON GREEN' :
     weakest.bounces === 0 ? 'Try a bank shot for a 75 point bonus.' :
     weakest.bounces === 1 ? 'Two banks and full cover earn a 150 point bonus.' :
     'Aim for the first green pass to earn more speed points.';

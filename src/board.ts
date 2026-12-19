@@ -6,7 +6,7 @@ import '@fontsource/barlow/500.css';
 import './style.css';
 import './board.css';
 
-import { chainName, chase, mastery } from './core/competition';
+import { chainName, chase, mastery, nextTarget } from './core/competition';
 import { GRADE_LABEL } from './core/resolution';
 import { renderBoardRows } from './game/boardRows';
 import { LEVELS } from './game/levels';
@@ -132,8 +132,10 @@ function draw(now: number) {
     v.entry === 'failed' ? 'UNRANKED' : race.target === null ? 'FIRST RUN' :
     race.outOfReach && remaining > 0 ? '#1 OUT OF REACH' :
     race.need ? fmt(race.need) + ' TO TAKE #1' : 'PAST THE RECORD');
+  const leading = end && v.entry !== 'failed' &&
+    (v.receipt ? v.receipt.rank === 1 : v.leader === null || v.totalScore > v.leader);
   put('target-line', highlight ? (replay.result.pro ? 'FINAL   /   1.5X POINTS' : 'PERFECT COVER') : idle ? 'HIDE THE CROSSING' : v.practice ? 'PRACTICE RUN' :
-    v.receipt?.rank === 1 ? 'NEXT TARGET   '+fmt(v.totalScore+1) : race.outOfReach && remaining > 0 ?
+    leading ? 'NEXT TARGET   '+fmt(nextTarget(v.totalScore,par)) : race.outOfReach && remaining > 0 ?
     fmt(race.need)+' TO TAKE #1' : race.target !== null ? 'TARGET   ' + fmt(race.target) : 'PAR   ' + fmt(par));
   let call = '';
   let last = false;

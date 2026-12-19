@@ -100,6 +100,10 @@ i {
   letter-spacing: 0.04em;
 }
 
+#route-cue, #hud[data-phase=aim] .brand span:first-of-type { display:none; }
+#hud[data-phase=aim] #route-cue {
+  display:block; font-size:calc(28*var(--u)); letter-spacing:.02em; white-space:nowrap;
+}
 .brand-mark {
   width: calc(var(--u) * 46);
   color: var(--blue);
@@ -117,6 +121,8 @@ i {
 }
 
 .round .pips {
+  /* A practice session can put the entire map pool in this row. */
+  max-width:calc(440*var(--u));
   grid-column: 1 / -1;
   grid-row: 2;
   justify-content: center;
