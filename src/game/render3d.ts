@@ -215,12 +215,12 @@ function makeFigurine(overlay: boolean, index = 0) {
           #include <colorspace_fragment>
           if (mist.x > 0.) {
             float curl = sin(mistPoint.x * .096 + mistPoint.z * .074 + mist.y);
-            float rise = smoothstep(5., 43., mistPoint.y + 6. * curl);
+            float rise = smoothstep(10., 40., mistPoint.y + 9. * curl);
             float rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.);
             vec3 haze = mix(vec3(.035,.24,.49), vec3(.13,.5,.76), rise);
             haze += vec3(.18,.34,.34) * rim;
             gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(haze, vec3(.7,1.,1.), lamp), mist.x);
-            gl_FragColor.a *= mix(1., .09 + .27 * rise + .45 * lamp, mist.x);
+            gl_FragColor.a *= mix(1., .025 + .27 * rise + .55 * lamp, mist.x);
           }`);
     };
   }
@@ -231,7 +231,8 @@ function makeFigurine(overlay: boolean, index = 0) {
   const add = (parent: THREE.Group, geo: THREE.BufferGeometry, m: THREE.Material, x:number,y:number,z:number) => {
     const mesh = new THREE.Mesh(geo,m);
     mesh.position.set(x,y,z);
-    mesh.castShadow = true;
+    // Each courier already has a soft contact shadow below its feet.
+    mesh.castShadow = !overlay;
     mesh.renderOrder = overlay ? 50 : 0;
     parent.add(mesh);
     return mesh;
@@ -919,19 +920,36 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   // All lobes share one shader. No per-throw materials or scene lights.
   const centres = Array.from({length:3}, () => new THREE.Vector4());
   const hits = Array.from({length:8}, () => new THREE.Vector3());
+  // One small periodic vector field. Hardware interpolation blends the
+  // lattice, so the folds stay fixed to the smoke when the camera orbits.
+  const wind = new Uint8Array(32 ** 3 * 4);
+  let seed = 927;
+  for (let i=0; i<wind.length; i++) {
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    wind[i] = seed >>> 24;
+  }
+  const field = new THREE.Data3DTexture(wind,32,32,32);
+  field.wrapS = field.wrapT = field.wrapR = THREE.RepeatWrapping;
+  field.minFilter = field.magFilter = THREE.LinearFilter;
+  field.needsUpdate = true;
   const plume = new THREE.ShaderMaterial({
-    uniforms: { centres:{value:centres}, hits:{value:hits}, radius:{value:1}, age:{value:0} },
+    uniforms: { field:{value:field}, centres:{value:centres}, hits:{value:hits}, radius:{value:1}, age:{value:0} },
     vertexShader: `
+      uniform highp sampler3D field;
+      uniform float age;
       varying vec3 world, norm;
       void main() {
         vec3 p = position;
-        float fold = sin(p.x*6.+p.y*2.)*cos(p.z*5.-p.y*4.)*sin(p.y*5.+1.);
-        p *= .954 + .045*fold;
+        vec3 flow = p*.112 + vec3(.23, .48-age*.009, .17);
+        vec2 fold = texture(field,flow).rg - .5;
+        float fine = texture(field,flow*2.25).x - .5;
+        p *= .967 + .22*fold.x + .16*fold.y + .09*fine;
         world = (modelMatrix * vec4(p,1.)).xyz;
         norm = normalize(mat3(modelMatrix)*normal);
         gl_Position = projectionMatrix * viewMatrix * vec4(world,1.);
       }`,
     fragmentShader: `
+      uniform highp sampler3D field;
       uniform vec3 hits[8];
       uniform vec4 centres[3];
       uniform float radius, age;
@@ -939,8 +957,12 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       void main() {
         vec3 view = normalize(cameraPosition-world);
         vec3 p = (world - centres[0].xyz)/radius;
-        vec3 eddy = sin(p.yzx*11.+sin(p.zxy*8.))*cos(p.zxy*9.+p.yzx*3.);
-        vec3 n = normalize(norm + .18*eddy + .052*sin(p.xyz*37.)*cos(p.zxy*22.));
+        vec3 flow = p*.18 - vec3(.005,.012,.002)*age;
+        vec3 roll = texture(field,flow).xyz - .5;
+        vec3 wisps = texture(field,flow*2.66+.07*roll).xyz - .5;
+        vec3 grain = texture(field,flow*7.8+.11*wisps).xyz - .5;
+        vec3 eddy = roll + .54*wisps + .24*grain;
+        vec3 n = normalize(norm + eddy*.94);
         float height = world.y/radius;
         float sun = dot(n,normalize(vec3(-.55,.88,-.35)));
         float rim = pow(max(0.,1.-abs(dot(n,view))),2.7);
@@ -951,24 +973,24 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
           float separation = (length(d)-centres[i].w)/radius;
           occlusion += max(0.,dot(n,normalize(d))+.36) * (1.-smoothstep(0.,.47,separation));
         }
-        float light = smoothstep(-.62,1.,sun*.71+shadow*.48-.05);
+        float light = smoothstep(-.73,1.17,sun*.53+shadow*.58+.32*eddy.y+.055);
         light *= .77+.23*shadow;
-        light = max(.02,light-.27*occlusion);
-        vec3 color = mix(vec3(.032,.065,.33),vec3(.24,.54,.99),smoothstep(.0,.58,light));
+        light = max(.055,light-.21*occlusion);
+        vec3 color = mix(vec3(.02,.05,.26),vec3(.15,.47,1.),smoothstep(.0,.58,light));
         color = mix(color,vec3(1.,.975,.91),smoothstep(.29,1.05,light));
-        color += vec3(.078,.39,.51)*rim;
+        color += vec3(.10,.24,.34)*rim;
         float fire = 0.;
         for(int i=0;i<8;i++) {
           vec3 delta = (world-hits[i])/radius;
-          fire = max(fire, exp(-6.4*dot(delta,delta)));
+          fire = max(fire, exp(-12.*dot(delta,delta)));
         }
         color = mix(color,vec3(1.,.24,.024)+vec3(1.,.52,.1)*fire,
-                    min(1.,fire*1.85)*smoothstep(.15,.36,age));
+                    min(.94,fire*(1.32+eddy.x))*smoothstep(.15,.36,age));
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
       }`
   });
-  const puffGeo = new THREE.SphereGeometry(1,26,18);
+  const puffGeo = new THREE.SphereGeometry(1,36,24);
   const puffMeshes = Array.from({length:27}, () => {
     const m = new THREE.Mesh(puffGeo,plume);
     m.castShadow = true;
@@ -1182,6 +1204,10 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const aimAngle = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
       throwerArrow.rotation.y = -aimAngle;
       const pull = state.charging ? 0.35 + 0.65 * state.charge / Math.max(1, state.preview.length) : 0;
+      // Duck the pitcher back into the launcher before the squad runs.
+      const sink = state.resolution ? smooth(state.phaseTime / 0.35) : 0;
+      throwerFigure.group.scale.setScalar(1.3 * (1-sink));
+      throwerFigure.group.visible = sink < 1;
       throwerFigure.group.rotation.y = -aimAngle;
       throwerFigure.body.rotation.z = pull * 0.27;
       throwerFigure.body.scale.y = 1 - pull * 0.14;
@@ -1274,8 +1300,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const mist = smokeSprites[i];
       mist.visible = true;
       mist.position.copy(m.position);
-      mist.scale.setScalar(lobe.r*(i<3 ? 2.7 : 2.06));
-      mist.material.opacity = 0.32;
+      // Draw a soft fringe across the lit surface and over the hard
+      // intersections of neighbouring lobes. Let scenery occlude it.
+      mist.position.lerp(camera.position, 1.25*lobe.r/camera.position.distanceTo(m.position));
+      mist.scale.setScalar(lobe.r*(i<3 ? 2.73 : 2.54));
+      mist.material.opacity = i<3 ? 0.32 : 0.26;
       mist.material.rotation = p.angle + p.spin*age;
     });
   }
@@ -1318,7 +1347,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       }
       const r = runners[i];
       const show = state.phase !== 'summary' && state.phase !== 'attract';
-      r.fig.group.visible = r.shadow.visible = show;
+      r.fig.group.visible = show;
       // Tagged out: the figurine is knocked backwards, lands flat with one small bounce and stays down.
       sockets[i].material.color.set(p.arrived ? C.mint : 0x639ddf);
       // Lift the far row vertically on its actual sockets. The scoring
@@ -1338,7 +1367,8 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const drop = fall * fall;
       const settle = since > 0.34 ? Math.max(0, 1 - (since - 0.34) / 0.25) * Math.abs(Math.sin((since - 0.34) * 22)) * 0.12 : 0;
       const tip = drop * 1.5 - settle;
-      const stride = p.stride; const bob = Math.abs(stride) * 4;
+      const stride = p.stride;
+      const bob = Math.abs(stride) * 4;
       const dropIn = 1-arrival(state,0.22+i*0.065,0.44);
       r.fig.group.position.copy(at(p, (p.running || p.spotted ? 1 : 5) + raised + p.hop + bob + 134*dropIn));
       r.fig.head.rotation.y = p.glance + (hero ? 0.44 : 0);
@@ -1365,10 +1395,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       r.fig.arms[1].rotation.z = stride * 0.9 + (since >= 0 ? -drop * 1.2 : p.hop * 0.08);
       r.fig.arms[0].rotation.x = -0.18 - p.cheer * (i%2 ? 1.1 : 2.15);
       r.fig.arms[1].rotation.x = 0.18 + p.cheer * (i%3 ? 2.12 : 0.95);
-      r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.65 : 0, state.clock * 4);
+      r.fig.mist.value.set(p.cover === 'inside' ? 1 : p.cover === 'behind' ? 0.72 : 0, state.clock * 4);
       r.fig.down.color.set(p.spotted ? 0xff5265 : 0xffb22b);
       r.fig.scarf.color.set(p.spotted ? 0xa61a43 : p.arrived ? 0x00b984 : 0x1260bf);
       r.fig.crest.color.set(p.spotted ? 0xff9c9f : CRESTS[i]);
+      r.shadow.visible = show && p.cover !== 'inside';
       r.shadow.position.copy(at({ x: p.x + 3, y: p.y + 4 }, p.running || p.spotted ? 2.5 : 6+raised));
       // A coral shock ring spreads from the hit and fades to a faint mark under the fallen runner.
       const exposed = p.running && p.cover === 'exposed';
@@ -1522,6 +1553,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     },
     dispose() {
       spotTags.forEach((d) => d.remove());
+      field.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

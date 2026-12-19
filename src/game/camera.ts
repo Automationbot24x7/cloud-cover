@@ -82,10 +82,10 @@ export function director(camera: PerspectiveCamera) {
     const t = s.phaseTime;
     const { level, resolution } = s;
     if (hero) {
-      const target = centre(level, 0.62);
-      target.y = 77;
+      const target = centre(level, 0.75);
+      target.y = 66;
       const drift = reduced ? 0 : Math.sin(s.clock * 0.68);
-      camera.position.copy(target).add(polar(-2.37 + drift * 0.12, 1.26, 584 + drift * 26));
+      camera.position.copy(target).add(polar(-2.37 + drift * 0.12, 1.29, 516 + drift * 19));
       camera.setViewOffset(1600, 900, -305, 0, 1600, 900);
       camera.lookAt(target);
     } else if (!reduced) {

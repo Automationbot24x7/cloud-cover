@@ -470,8 +470,8 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.arc(x,y,r,0,Math.PI*2);
     ctx.fill();
     if (ready) {
-      ctx.globalAlpha = 0.38;
-      ctx.drawImage(sprites[p.sprite], x-r,y-r,r*2,r*2);
+      ctx.globalAlpha = 0.63;
+      ctx.drawImage(sprites[p.sprite], x-1.32*r,y-1.32*r,r*2.64,r*2.64);
       ctx.globalAlpha = 1;
     }
   }

@@ -304,7 +304,7 @@ window.addEventListener('keydown', (event) => {
 const hero = createDemo();
 hero.start();
 for (let i = 0; i < 300 && hero.state.phase !== 'reveal'; i++) hero.step(1 / 60);
-hero.step(1.78);
+hero.step(1.92);
 const demo = createDemo();
 const motion = document.getElementById('motion')!;
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -410,7 +410,7 @@ function frame(now: number): void {
   const title = !demoOn && st.phase === 'attract';
   if (title) {
     hero.state.clock = reduced ? 0 : st.clock;
-    hero.state.phaseTime = 1.78 + (reduced ? 0 : 0.14 * Math.sin(attractClock * 1.35 - 1.2));
+    hero.state.phaseTime = 1.92 + (reduced ? 0 : 0.085 * Math.sin(attractClock * 1.35 - 1.2));
   }
   const view = title ? hero.state : demoOn ? demo.state : st;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);

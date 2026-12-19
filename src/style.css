@@ -941,7 +941,7 @@ i {
 
 #hud[data-phase=reveal] .topbar { display:none; }
 #hud[data-phase=reveal]::before { display:none; }
-#hud[data-phase=flight] .hint { transition:none; }
+#hud:not([data-phase=aim]) .hint { visibility:hidden; transition:none; }
 #hud[data-phase=flight] .topbar, #hud[data-phase=flight]::before { display:none; }
 #hud.pro::before { background:linear-gradient(#102342 74%,#10234200); }
 .pro .pip.now { background:var(--amber); }
