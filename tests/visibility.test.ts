@@ -1,9 +1,13 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { laneCover, padPosition, resolveRound } from '../src/core/resolution';
 import { computeThrow } from '../src/core/throw';
 import { crossingSamples } from '../src/core/vision';
 import { LEVELS, THROW, wallsOf } from '../src/game/levels';
+import { initialLiveView, reduceLive } from '../src/game/live';
+import { spectatorPoses } from '../src/game/spectator';
 import { posesAt } from '../src/game/squad';
+
+vi.hoisted(() => vi.stubGlobal('Image', class {}));
 
 it('separates all five crests on both pads of every course', () => {
   for (const { crossing } of LEVELS) for (const end of [false, true]) {
@@ -43,3 +47,23 @@ it('distinguishes a distant screen, immersion and emergence on a safe pad', () =
   expect(at(3).map(p=>p.cover)).toEqual(['pad','pad','pad','pad','exposed']);
 });
 
+it('keeps in-motion cover on the board in sync through a cloned live message', () => {
+  const level = LEVELS[0], walls = wallsOf(level);
+  const seen = new Set<string>();
+  for (const x of [380,800,1100]) {
+    const shot = computeThrow(level.thrower,{x,y:440},walls,THROW);
+    const resolution = resolveRound(level,walls,shot,5,false);
+    const view = reduceLive(initialLiveView(), structuredClone({
+      type: 'cloud' as const, ...resolution.cloud, resolution,
+    }));
+    for (let i=0; i<90; i++) {
+      const elapsed = 0.9 + i/60;
+      const frame = reduceLive(view, {type:'frame', elapsed});
+      const player = posesAt(level.crossing,resolution.runners,elapsed,1,resolution);
+      const board = spectatorPoses(level,frame,90_000);
+      expect(board).toEqual(player);
+      board.forEach(p => seen.add(p.cover));
+    }
+  }
+  expect(seen).toEqual(new Set(['pad','inside','behind','exposed']));
+});
