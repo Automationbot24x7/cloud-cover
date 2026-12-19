@@ -10,7 +10,10 @@ export function nextThrow(results: RoundResult[], tips?: WeakMap<RoundResult,str
   // Compare the cover component only. Timing and bank bonuses depend
   // on the next throw and should never be promised on the recap.
   const full = scoreThrow(1,0,0,false).basePoints;
-  const recover = (r: RoundResult) => (full-r.basePoints)*(r.pro ? PRO_MULTIPLIER : 1);
+  // Round the new total before taking the difference, just as the
+  // scorer does. A half point may already have rounded up in r.points.
+  const recover = (r: RoundResult) =>
+    Math.round((full+r.timeBonus+r.styleBonus)*(r.pro ? PRO_MULTIPLIER : 1)) - r.points;
   const weakest = results.reduce((a,b) => recover(a) > recover(b) ||
     (recover(a) === recover(b) && a.points <= b.points) ? a : b);
   const level = course(weakest);

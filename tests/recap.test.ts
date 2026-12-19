@@ -77,3 +77,11 @@ it('targets the biggest recoverable cover loss and counts the final multiplier o
   expect(nextThrow([result(0,'open-gap'),final])).toContain('+800 COVER');
   expect(nextThrow([result(5,'open-gap')])).not.toContain('5 SAFE =');
 });
+
+it('keeps the final cover tip in whole points for either side of a rounding boundary', () => {
+  const final = result(4,'far-shelf',3,true);
+  const shot = (time: number) => ({...final, ratio:775/800, ...scoreThrow(775/800,3,time,true)});
+  expect(shot(.15).points).toBe(1320);
+  expect(nextThrow([shot(.15)])).toContain('+38 COVER');
+  expect(nextThrow([shot(.155)])).toContain('+37 COVER');
+});
