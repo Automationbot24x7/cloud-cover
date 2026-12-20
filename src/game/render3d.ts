@@ -292,6 +292,12 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.82;
   renderer.shadowMap.enabled = true;
+  // Reuse the depth pass between updates of the slow scanner heads.
+  // Moving walls, launches and smoke still get fresh shadows in motion.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  let shadowTime = -Infinity;
+  let shadowPhase: GameState['phase'] | undefined;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -400,9 +406,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
         vec3 clouds = mix(vec3(.055,.025,.24),vec3(.65,.12,.31),smoothstep(.05,.67,l));
         clouds = mix(clouds,vec3(1.6,.76,.28),smoothstep(.47,.95,l));
         diffuseColor.rgb = clouds;
-        vec2 edge = min(vMapUv,1.-vMapUv);
-        diffuseColor.a *= smoothstep(0.,.065,min(edge.x,edge.y));
-      }`);
+      }
+      vec2 edge = min(vMapUv,1.-vMapUv);
+      diffuseColor.a *= smoothstep(0.,.065,min(edge.x,edge.y));`);
   };
   floor.material.onBeforeCompile = shader => {
     shader.uniforms.dusk = dusk;
@@ -1270,7 +1276,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       throwerArrow.rotation.y = -aimAngle;
       const pull = state.charging ? 0.35 + 0.65 * state.charge / Math.max(1, state.preview.length) : 0;
       // Duck the pitcher back into the launcher before the squad runs.
-      const sink = state.resolution ? smooth(state.phaseTime / 0.35) : 0;
+      const sink = state.phase === 'reveal' ? smooth(state.phaseTime / 0.35) : Number(!!state.resolution);
       throwerFigure.group.scale.setScalar(1.3 * (1-sink));
       throwerFigure.group.visible = sink < 1;
       throwerFigure.group.rotation.y = -aimAngle;
@@ -1572,7 +1578,10 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       for (const m of lineMats) m.resolution.set(width * dpr, height * dpr);
     },
     render(state, reduced=false, hero=false) {
-      if (state.level.id !== levelId) buildLevel(state.level);
+      if (state.level.id !== levelId) {
+        buildLevel(state.level);
+        shadowTime = -Infinity;
+      }
       if (!warmed) warmEffects();
       dusk.value = state.pro ? 1 : 0;
       scene.background = state.pro ? evening : skyTex;
@@ -1605,6 +1614,15 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       depthCleared = false;
       updateEffects(state);
       if (reduced) flashLight.intensity = 0;
+      const active = state.phase === 'intro' || state.phase === 'flight' || state.charging ||
+        (state.phase === 'reveal' && (state.phaseTime < .45 || state.phaseTime > TIMING.reveal - .45));
+      const interval = state.phase === 'reveal' ? 1/30 : 1/15;
+      if (active || state.phase !== shadowPhase || state.clock < shadowTime ||
+          state.clock - shadowTime >= interval - .001) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowTime = state.clock;
+        shadowPhase = state.phase;
+      }
       renderer.render(scene,camera);
       if (retired.length) {
         for (const old of retired) disposeGroup(old.group, old.textures);

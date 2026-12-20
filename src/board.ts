@@ -28,9 +28,9 @@ function put(id: string, value: string) {
   if (node.textContent !== value) node.textContent = value;
 }
 const canvas = el('live-canvas') as HTMLCanvasElement;
-// Prefer a CPU-backed canvas on the auxiliary screen. Compiling the
-// first clipped gradients on the shared GPU can stall the player's view.
-const ctx = canvas.getContext('2d', {alpha:false, willReadFrequently:true})!;
+// The live view is write-only. Allow the browser to composite it on
+// the GPU without uploading a freshly rasterized canvas every frame.
+const ctx = canvas.getContext('2d', {alpha:false})!;
 const studio = el('studio');
 const tally = el('live-tally');
 const icons = tally.querySelector('.tally-icons')!.children;
