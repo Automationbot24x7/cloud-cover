@@ -44,7 +44,7 @@ function el<T extends HTMLElement>(id: string): T {
 /** Title a fan earns from the share of the squad they saved. */
 export function rankFor(saved: number, squad: number): string {
   const share = squad > 0 ? saved / squad : 0;
-  if (share >= 0.93) return 'CLOUD NINE';
+  if (share >= 0.93) return 'FLOCK ACE';
   if (share >= 0.75) return 'SMOKE PRO';
   if (share >= 0.5) return 'COVER CADET';
   return 'FRESH RECRUIT';

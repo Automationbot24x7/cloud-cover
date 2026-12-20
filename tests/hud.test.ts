@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import page from '../index.html?raw';
 import { scoreThrow } from '../src/core/resolution';
-import { createHud } from '../src/game/hud';
+import { createHud, rankFor } from '../src/game/hud';
 import { LEVELS } from '../src/game/levels';
 import type { GameState, RoundResult } from '../src/game/state';
 import { loadToday, saveScore } from '../src/game/store';
@@ -10,6 +10,12 @@ const effects = vi.hoisted(() => ({ ui: vi.fn(), record: vi.fn(), portrait: vi.f
 vi.mock('../src/game/audio', () => ({ sfx: { ui: effects.ui, record: effects.record } }));
 vi.mock('../src/game/portrait', () => ({ drawCourier: effects.portrait }));
 vi.mock('../src/game/meter', () => ({ releaseMeter: () => ({ frame: () => false, review: () => '' }) }));
+
+it('awards the top flock rank at 28 rescues in a six-round run', () => {
+  expect(rankFor(27, 30)).toBe('SMOKE PRO');
+  expect(rankFor(28, 30)).toBe('FLOCK ACE');
+  expect(rankFor(30, 30)).toBe('FLOCK ACE');
+});
 
 class ElementFixture extends EventTarget {
   hidden = false;

@@ -16,6 +16,31 @@
   --u: min(.0625vw, .111111vh);
 }
 
+#safe-mode-notice {
+  position: absolute;
+  right: calc(12 * var(--u));
+  bottom: calc(10 * var(--u));
+  z-index: 10;
+  pointer-events: none;
+  background: var(--navy-800);
+  color: var(--cyan);
+  font: 800 max(11px, calc(15 * var(--u)))/1 var(--display);
+  letter-spacing: .065em;
+  padding: .43em .75em .43em 1.25em;
+  border-right: .28em solid var(--cyan);
+  clip-path: polygon(.48em 0, 100% 0, 100% 100%, 0 100%);
+}
+
+#safe-mode-notice::before {
+  content: '';
+  display: inline-block;
+  width: .45em;
+  height: .72em;
+  margin-right: .5em;
+  background: var(--amber);
+  transform: skew(-15deg);
+}
+
 * {
   box-sizing: border-box;
 }

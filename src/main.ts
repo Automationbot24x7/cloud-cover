@@ -112,7 +112,6 @@ function showSafeNotice(): void {
   notice.id = 'safe-mode-notice';
   notice.setAttribute('role', 'status');
   notice.textContent = 'SAFE GRAPHICS MODE';
-  notice.style.cssText = 'position:absolute;right:8px;bottom:8px;z-index:10;pointer-events:none;background:#102842;color:white;padding:4px 8px;font:600 12px Barlow,sans-serif';
   document.getElementById('stage')?.append(notice);
 }
 
