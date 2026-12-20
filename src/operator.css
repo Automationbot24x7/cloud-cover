@@ -1,7 +1,7 @@
 .operator-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 11;
   display: grid;
   place-items: center;
   background: rgba(4, 12, 28, 0.88);
@@ -11,12 +11,30 @@
 .operator-panel {
   width: calc(var(--u) * 650);
   padding: calc(var(--u) * 28) calc(var(--u) * 40) calc(var(--u) * 36);
-  background: var(--navy-800);
+  background: linear-gradient(115deg, var(--navy-700), var(--navy-800) 66%);
   border-top: calc(var(--u) * 5) solid var(--blue);
   box-shadow: 0 0 calc(var(--u) * 50) rgba(25, 167, 255, 0.16);
 }
 
+.operator-close {
+  padding: .4em .8em;
+  border: 1px solid var(--cyan);
+  background: var(--navy-800);
+  color: var(--cyan);
+  font: 800 calc(var(--u) * 21)/1 var(--display);
+  cursor: pointer;
+}
+
+.operator-close:hover,
+.operator-close:focus-visible {
+  background: var(--cyan);
+  color: var(--navy-900);
+}
+
 .operator-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   margin: 0 0 calc(var(--u) * 18);
   font-family: var(--display), sans-serif;
   font-size: calc(var(--u) * 56);
@@ -35,8 +53,8 @@
 
 .operator-stat {
   padding: calc(var(--u) * 12);
-  background: rgba(155, 182, 220, 0.1);
-  color: var(--muted);
+  background: var(--navy-900);
+  color: var(--cyan);
   font-family: var(--display), sans-serif;
   font-size: calc(var(--u) * 22);
   font-weight: 700;
@@ -61,13 +79,25 @@
   transition: background 0.12s, transform 0.12s;
 }
 
+.operator-button[aria-pressed="true"] {
+  background: var(--mint);
+}
+
+.operator-danger {
+  margin-top: calc(var(--u) * 28);
+  background: #361c33;
+  color: #ffadb7;
+}
+
 .operator-button:hover,
 .operator-button:focus-visible {
   background: var(--blue);
   transform: translateY(calc(var(--u) * -2));
 }
 
-.operator-danger {
+.operator-danger:hover,
+.operator-danger:focus-visible {
+  color: var(--navy-900);
   background: var(--coral);
 }
 
