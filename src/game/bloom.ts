@@ -1,4 +1,4 @@
-import type { Puff } from './state';
+import { smooth, TIMING, type Puff } from './state';
 import type { Coverage } from '../core/types';
 
 /** Pick real contact points spread across each cluster, including isolated hits. */
@@ -18,10 +18,16 @@ export function contacts(coverage: Coverage) {
   return selected;
 }
 
+// Keep the full shield through the last verdict. The ring stays on the
+// floor afterwards so players can still read where the beams stopped.
+export function smokeScale(age: number) {
+  return smooth((TIMING.reveal - age) / 0.42);
+}
+
 export function billow(p: Puff, i: number, radius: number, age: number, clock: number) {
   const curl = i >= 21 || (i >= 3 && i % 2 === 0);
   const t = Math.max(0, Math.min(1, (age - p.delay) / (curl ? 0.38 : 0.25)));
-  const grow = 1 - (1 - t) ** 3;
+  const grow = (1 - (1 - t) ** 3) * smokeScale(age);
   const wave = Math.sin(clock * 1.9 + p.phase);
   const r = p.r * grow * (0.978 + 0.022 * wave);
   const roll = curl ? 0.22 * wave + 0.35 * t : 0;

@@ -3,7 +3,7 @@ import { PerspectiveCamera } from 'three';
 import { createGame } from '../src/game/game';
 import { LEVELS, WORLD, ARENA } from '../src/game/levels';
 import { at, director, rest, chooseShot } from '../src/game/camera';
-import { billow, contacts } from '../src/game/bloom';
+import { billow, contacts, smokeScale } from '../src/game/bloom';
 import { readoutPosition } from '../src/game/readout';
 import { placing } from '../src/game/hud';
 import { TIMING, arrival, finaleAge, finalePush } from '../src/game/state';
@@ -72,6 +72,9 @@ it.each(LEVELS)('settles $id and frames the squad between both strips', level =>
   g.release();
   g.update(s.flightDuration);
   const r = s.resolution!;
+  expect(smokeScale(r.runners.at(-1)!.eventAt)).toBe(1);
+  expect(smokeScale(TIMING.reveal - 0.2)).toBeCloseTo(0.46, 2);
+  expect(smokeScale(TIMING.reveal)).toBe(0);
   expect(chooseShot(level,r.cloud).range).toBeLessThan(950);
   for (const p of contacts(r.coverage)) {
     expect(r.coverage.lines.some(l=>l.state==='cloud' && l.end===p)).toBe(true);

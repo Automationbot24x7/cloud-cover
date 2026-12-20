@@ -32,7 +32,7 @@ export function chooseShot(level: Level, cloud: Cloud): Shot {
   const heading = Math.atan2(b.x - a.x, b.y - a.y);
   const points = Array.from({ length: 10 }, (_, i) => padPosition(level.crossing, i % 5, i >= 5, 1.05));
   points.push(a, b);
-  const walls = wallsOf(level).slice(4);
+  const walls = wallsOf(level);
   const camera = new PerspectiveCamera(30, 16 / 9, 10, 9000);
   let best = Infinity;
   let shot: Shot = { yaw: 0, angle: tilt, range: distance, track: 0 };

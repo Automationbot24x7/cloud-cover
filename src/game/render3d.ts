@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { deckPrint, blockPrint, inset } from './deck';
-import { billow, contacts } from './bloom';
+import { billow, contacts, smokeScale } from './bloom';
 import { followThrough } from './launch';
 import { at, director, rest } from './camera';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -1327,6 +1327,11 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
     if (!cloud || !state.resolution) return;
     const age = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
     const { center, radius:r } = cloud;
+    const density = smokeScale(age);
+    footprint.position.copy(at(center,3));
+    footprint.scale.setScalar(r);
+    smokeShadow.visible = density > 0;
+    if (!density) return;
     if (age < 0.2) {
       pulse.visible = true;
       pulse.position.copy(at(center,20));
@@ -1345,11 +1350,9 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       sprite.position.copy(hits[i]);
       sprite.position.y = 5;
       sprite.scale.setScalar(0.31*r*(1+0.09*Math.sin(age*9+i)));
-      sprite.material.opacity = smooth((age-0.15)/0.22)*0.44;
+      sprite.material.opacity = smooth((age-0.15)/0.22)*0.44*density;
     });
-    footprint.position.copy(at(center,3));
-    footprint.scale.setScalar(r);
-    smokeShadow.scale.setScalar(r*1.26*smooth(age/0.22));
+    smokeShadow.scale.setScalar(r*1.26*smooth(age/0.22)*density);
     smokeShadow.position.copy(at(center,2));
     ensureSmoke(state.puffs.length);
     state.puffs.forEach((p,i) => {

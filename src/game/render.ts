@@ -2,7 +2,7 @@ import { drawLaunch, followThrough } from './launch';
 import { drawFeathers } from './celebration';
 import { EDGE_SECONDS, flightPose, flightTrail, type Flight } from '../core/flight';
 import { drawAim } from './aim';
-import { billow, contacts } from './bloom';
+import { billow, contacts, smokeScale } from './bloom';
 import { deckPrint, blockPrint } from './deck';
 import seaUrl from '../assets/cloud-sea.jpg';
 import smokeAUrl from '../assets/smoke-a.png';
@@ -461,6 +461,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (!cloud) return;
   const age = state.phase === 'reveal' ? state.phaseTime : TIMING.reveal + state.phaseTime;
   const { center, radius } = cloud;
+  const density = smokeScale(age);
   const sprites = ART.smoke;
   const ready = sprites.every((img) => img.complete && img.naturalWidth > 0);
 
@@ -469,7 +470,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   // Ground shadow under the cloud so it sits on the map, not on the glass.
   const shadow = ctx.createRadialGradient(10, 14, radius * 0.3, 10, 14, radius * 1.25);
-  shadow.addColorStop(0, `rgba(28, 47, 85, ${0.5 * clamp01(age / TIMING.bloom)})`);
+  shadow.addColorStop(0, `rgba(28, 47, 85, ${0.5 * density * clamp01(age / TIMING.bloom)})`);
   shadow.addColorStop(1, 'rgba(28, 47, 85, 0)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
@@ -481,6 +482,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.lineWidth = 4;
   ctx.strokeStyle = '#06dbf9';
   ctx.stroke();
+  if (!density) { ctx.restore(); return; }
   ctx.clip();
   const lobes = state.puffs.map((p,i)=>({...billow(p,i,radius,age,state.clock),p})).sort((a,b)=>a.h-b.h);
   for (const {x,y,r,h,p} of lobes) {
@@ -500,7 +502,7 @@ function drawCloud(ctx: CanvasRenderingContext2D, state: GameState): void {
       ctx.globalAlpha = 1;
     }
   }
-  ctx.globalAlpha = smooth((age-0.15)/0.22);
+  ctx.globalAlpha = density * smooth((age-0.15)/0.22);
   for (const hit of contacts(state.resolution!.coverage)) {
     const x = hit.x-center.x, y=hit.y-center.y;
     const glow = ctx.createRadialGradient(x,y,0,x,y,radius*0.39);
