@@ -178,6 +178,11 @@ onScoresChanged(refresh);
 window.setInterval(()=>{ if (dayKey() !== date) refresh(); },1000);
 fit();
 prepareDeck(ctx);
+// Prime the opening wipe and scanner sweep on the same opaque canvas
+// before the first replay frame. No game clock or scores are advanced.
+const opening = replay.sample(0);
+const arena = LEVELS.find(l => l.id === opening.levelId);
+if (arena) drawSpectator(ctx, arena, { ...opening, roundIndex:0, elapsed:.4 }, 0, reduced.matches);
 scores();
 onLive(message=>receive(reduceLive(live,message,Date.now())));
 onLiveSnapshot(view=>receive({ ...view, at:Date.now() }));

@@ -516,10 +516,18 @@ hud.showAttract();
 onLiveSnapshotRequest(() => publishLiveSnapshot(liveSnapshot));
 sendLiveIdle();
 registerServiceWorker();
+// Exercise the alpha overlay while the launch illustration covers it.
+// Its first curved, translucent fills otherwise land on the Play click.
+if (r3d && !reduced) {
+  ctx.setTransform(scale,0,0,scale,0,0);
+  drawLaunch(ctx, { ...hero.state, phase:'intro', phaseTime:.12, flight:null });
+}
 await (r3d?.texturesReady ?? flatArtReady());
 // Draw one complete frame under the title art, including the effects warmup.
-if (r3d) r3d.render(hero.state,reduced,true);
-else {
+if (r3d) {
+  ctx.clearRect(0, 0, WORLD.w + 1, WORLD.h + 1);
+  r3d.render(hero.state,reduced,true);
+} else {
   ctx.setTransform(scale,0,0,scale,0,0);
   renderWorld(ctx,hero.state,reduced,true);
 }
