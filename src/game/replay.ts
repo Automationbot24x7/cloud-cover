@@ -38,10 +38,12 @@ export function loadShot(day = dayKey()): DailyShot | null {
 }
 
 export function saveShot(shot: Shot, tag: string, day = dayKey()): boolean {
-  const other = loadShot(day);
-  if (!/^[A-Z]{3}$/.test(tag) || !reconstruct(shot) || (other && (other.points > shot.points ||
-      (other.points === shot.points && other.banks >= shot.banks)))) return false;
   try {
+    const raw = localStorage.getItem(SHOT_KEY);
+    const stored: DailyShot | null = raw ? JSON.parse(raw) : null;
+    const other = stored?.day === day && /^[A-Z]{3}$/.test(stored.tag) && reconstruct(stored) ? stored : null;
+    if (!/^[A-Z]{3}$/.test(tag) || !reconstruct(shot) || (other && (other.points > shot.points ||
+        (other.points === shot.points && other.banks >= shot.banks)))) return false;
     localStorage.setItem(SHOT_KEY, JSON.stringify({ ...shot, day, tag }));
     return true;
   } catch { return false; }

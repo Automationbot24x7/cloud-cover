@@ -161,6 +161,33 @@ it('qualifies only clean banks and keeps the best saved throw across players',()
   expect(loadShot()?.tag).toBe('NEW');
 });
 
+it('does not replace a highlight when its existing value cannot be read',()=>{
+  const data = storage();
+  const {shot} = clean();
+  expect(saveShot(shot,'OLD')).toBe(true);
+  const previous = data.get(SHOT_KEY);
+  const write = vi.spyOn(localStorage,'setItem');
+  vi.spyOn(localStorage,'getItem').mockImplementation(()=>{ throw new DOMException('blocked','SecurityError'); });
+  expect(saveShot(shot,'NEW')).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(data.get(SHOT_KEY)).toBe(previous);
+});
+
+it('keeps a committed score when the separate highlight write fails',()=>{
+  storage();
+  const {shot} = clean();
+  const at = Date.now();
+  expect(saveScore({name:'JET',score:1234,saved:5,squad:5,at})).toBe(1);
+  const set = localStorage.setItem.bind(localStorage);
+  vi.spyOn(localStorage,'setItem').mockImplementation((key,value)=>{
+    if (key === SHOT_KEY) throw new DOMException('full','QuotaExceededError');
+    set(key,value);
+  });
+  expect(saveShot(shot,'JET')).toBe(false);
+  expect(loadToday(at).map(e=>e.name)).toEqual(['JET']);
+  expect(loadShot()).toBeNull();
+});
+
 it('recovers from a reload without inferring outcomes from the wall clock',()=>{
   const {round,s} = clean();
   let v = reduceLive(initialLiveView(),{type:'round',index:0,total:6,levelId:'open-gap',intro:true});

@@ -158,3 +158,21 @@ it.each(['pointerup','pointercancel','blur','lostpointercapture'])('%s clears a 
   game.update(1.2, 2.2);
   expect(s).toMatchObject({ phase:'aim', queued:false, charging:false, charged:null, thrown:null });
 });
+
+it('renderer cancellation discards queued movement and a stale release without consuming the round', () => {
+  const { game, input, send, s } = setup();
+  send('pointerdown', 1000);
+  game.update(0.05, 1.5);
+  const before = { round: s.roundIndex, time: s.timeLeft, score: s.score };
+  send('pointermove', 1510, 1, 200);
+  input.cancel();
+  input.flush();
+  send('pointerup', 1600);
+  expect(s).toMatchObject({ phase: 'aim', charging: false, charged: null, live: null, thrown: null,
+    roundIndex: before.round, timeLeft: before.time, score: before.score });
+  send('pointerdown', 1700);
+  game.update(0.05, 2.2);
+  send('pointerup', 2200);
+  expect(s.phase).toBe('flight');
+  expect(s.thrown).not.toBeNull();
+});

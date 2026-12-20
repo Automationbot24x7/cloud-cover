@@ -52,6 +52,13 @@ export interface LiveView {
   at: number;
 }
 
+/** Returns the summary headline without promoting an uncommitted score. */
+export function summaryLabel(view: LiveView): string {
+  if (view.practice) return 'RUN COMPLETE';
+  if (view.receipt) return view.receipt.record ? 'NEW HIGH SCORE' : 'SCORE SAVED';
+  return view.entry === 'failed' ? 'SCORE NOT SAVED' : 'RUN COMPLETE';
+}
+
 type LiveControlMessage =
   | { control: 'snapshot-request' }
   | { control: 'snapshot-state'; view: LiveView };

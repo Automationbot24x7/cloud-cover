@@ -1,3 +1,4 @@
+import { dayKey } from './run';
 import { clearToday, loadToday, onScoresChanged, scoresToCsv, todayStats } from './store';
 
 interface OperatorActions {
@@ -149,6 +150,14 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
   });
 
   onScoresChanged(refreshStats);
+  let date = dayKey();
+  window.setInterval(() => {
+    const current = dayKey();
+    if (current !== date) {
+      date = current;
+      refreshStats();
+    }
+  }, 1000);
   window.addEventListener('keydown', (event) => {
     if (!backdrop.hidden && event.key === 'Escape') {
       event.preventDefault();

@@ -8,3 +8,6 @@ dist/
 .idea/usage.statistics.xml
 .idea/httpRequests/
 .idea/dataSources.local.xml
+
+# temporary browser profiles from tests/task010-browser.mjs
+tests/.task010-profile-*/

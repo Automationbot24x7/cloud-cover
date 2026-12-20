@@ -4,6 +4,8 @@
  * (board.html, same machine) to refresh the moment a score is saved.
  */
 
+import { dayKey } from './run';
+
 export interface ScoreEntry {
   name: string;
   score: number;
@@ -18,33 +20,35 @@ const KEY = 'cloudcover.scores.v1';
 const CHANNEL = 'cloudcover';
 const MAX_ENTRIES = 500;
 
-function safeParse(raw: string | null): ScoreEntry[] {
-  if (!raw) return [];
+/** Return whether a value is a complete, usable v1 score. */
+function isScoreEntry(value: unknown): value is ScoreEntry {
+  if (typeof value !== 'object' || value === null) return false;
+  const entry = value as ScoreEntry;
+  return typeof entry.name === 'string' &&
+    Number.isFinite(entry.score) && Number.isFinite(entry.saved) && Number.isFinite(entry.squad) &&
+    Number.isFinite(entry.at) && Number.isFinite(new Date(entry.at).getTime());
+}
+
+/** Return the complete v1 score list, or null when it cannot be read safely. */
+function readScores(): ScoreEntry[] | null {
   try {
+    const raw = localStorage.getItem(KEY);
+    if (raw === null) return [];
     const data: unknown = JSON.parse(raw);
-    if (!Array.isArray(data)) return [];
-    return data.filter(
-      (e): e is ScoreEntry =>
-        typeof e === 'object' &&
-        e !== null &&
-        typeof (e as ScoreEntry).name === 'string' &&
-        typeof (e as ScoreEntry).score === 'number' &&
-        typeof (e as ScoreEntry).at === 'number',
-    );
+    return Array.isArray(data) && data.every(isScoreEntry) ? data : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+/** Return the order used for leaderboards and historical retention. */
+function compareScores(a: ScoreEntry, b: ScoreEntry): number {
+  return b.score - a.score || a.at - b.at;
 }
 
 /** Return every saved score in descending order. */
 export function loadScores(): ScoreEntry[] {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    raw = null;
-  }
-  return safeParse(raw).sort((a, b) => b.score - a.score || a.at - b.at);
+  return (readScores() ?? []).sort(compareScores);
 }
 
 /** True when `at` falls on the same local calendar day as `now`. */
@@ -84,27 +88,33 @@ export function scoresToCsv(entries: ScoreEntry[]): string {
   return ['date,time,tag,score,saved,squad', ...rows].join('\r\n');
 }
 
-/** Save a score and return its 1-based rank on today's board. */
+/** Save a score and return its 1-based rank on its local day's board, or zero on failure. */
 export function saveScore(entry: ScoreEntry): number {
-  const all = loadScores();
+  const all = readScores();
+  if (!all || !isScoreEntry(entry)) return 0;
   all.push(entry);
-  // Prioritise today's table before filling spare slots with older entries.
-  all.sort((a, b) => Number(sameDay(b.at, entry.at)) - Number(sameDay(a.at, entry.at)) ||
-    b.score - a.score || a.at - b.at);
-  const trimmed = all.slice(0, MAX_ENTRIES);
+  // Keep all of today and the newest stored day; fill up to 500 with other high scores.
+  const newest = all.reduce((at, score) => Math.max(at, score.at), entry.at);
+  const now = Date.now();
+  const protectedDay = (score: ScoreEntry): boolean => sameDay(score.at, now) || sameDay(score.at, newest);
+  const protectedCount = all.filter(protectedDay).length;
+  all.sort((a, b) => Number(protectedDay(b)) - Number(protectedDay(a)) || compareScores(a, b));
+  const trimmed = all.slice(0, Math.max(MAX_ENTRIES, protectedCount));
   if (!trimmed.includes(entry)) return 0;
+  const rank = trimmed.filter((score) => sameDay(score.at, entry.at)).sort(compareScores).indexOf(entry) + 1;
   try {
     localStorage.setItem(KEY, JSON.stringify(trimmed));
   } catch {
     return 0;
   }
   notify();
-  return loadToday(entry.at).findIndex((e) => e.at === entry.at && e.name === entry.name && e.score === entry.score) + 1;
+  return rank;
 }
 
 /** Remove today's scores and return the number removed. */
 export function clearToday(now = Date.now()): number {
-  const all = loadScores();
+  const all = readScores();
+  if (!all) return 0;
   const remaining = all.filter((entry) => !sameDay(entry.at, now));
   let removed = all.length - remaining.length;
   try {
@@ -113,7 +123,13 @@ export function clearToday(now = Date.now()): number {
     removed = 0;
   }
   if (removed) {
-    try { localStorage.removeItem(SHOT_KEY); } catch { /* Replay is optional. */ }
+    try {
+      const raw = localStorage.getItem(SHOT_KEY);
+      const shot: unknown = raw === null ? null : JSON.parse(raw);
+      if (typeof shot === 'object' && shot !== null && 'day' in shot && shot.day === dayKey(now)) {
+        localStorage.removeItem(SHOT_KEY);
+      }
+    } catch { /* Leave an unreadable replay untouched. */ }
   }
   notify();
   return removed;

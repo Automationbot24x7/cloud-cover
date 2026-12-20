@@ -65,6 +65,8 @@ export interface Hud {
   showThrow(): void;
   showResult(result: RoundResult, index: number): void;
   showSummary(results: RoundResult[], score: number, par?: number): void;
+  /** Clear yesterday's targets and close any expired score entry. */
+  expireDaily(): void;
   /** Advance idle timers. Returns true when the HUD wants the game reset to attract. */
   tick(dt: number): boolean;
   /** Feed a key press to the name entry, if it is open. */
@@ -178,7 +180,10 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
     saved.hidden = false;
     el('saved-rank').textContent = rank > 0 ? `${tag}   ·   #${rank} TODAY` : 'SCORE NOT SAVED';
     if (rank > 0) el('placing').textContent = record ? 'NEW HIGH SCORE' : 'SCORE SAVED';
-    else el('placing').textContent = 'UNRANKED';
+    else {
+      el('placing').textContent = 'UNRANKED';
+      el('target').textContent = 'TRY AGAIN NEXT RUN';
+    }
     renderBoardRows(el('summary-board'), loadToday(), 5, rank ? at : undefined, true);
     idle = 0;
     summaryAge = Math.min(summaryAge,45-SAVED_IDLE);
@@ -209,6 +214,25 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
   attract.addEventListener('click', () => actions.play());
 
   return {
+    expireDaily() {
+      leader = null;
+      if (!banner.hidden) el('banner-title').textContent = 'NEW DAY';
+      if (!summary.hidden) {
+        summary.dataset.record = 'false';
+        drawCourier(el('portrait'), finalPerfect);
+        el('summary-kicker').textContent = 'RUN COMPLETE';
+        el('placing').textContent = 'UNRANKED';
+        el('target').textContent = 'START A NEW RUN';
+        el('summary-par').textContent = '';
+        el('saved-rank').textContent = 'PREVIOUS DAY';
+        entry.hidden = true;
+        saved.hidden = false;
+        renderBoardRows(el('summary-board'), loadToday(), 5);
+        idle = 0;
+        idleLimit = SAVED_IDLE;
+      }
+    },
+
     frame(state) {
       el('hud').hidden = state.phase === 'attract' || state.phase === 'summary';
       if (el('hud').dataset.phase !== state.phase) el('hud').dataset.phase = state.phase;
@@ -370,7 +394,7 @@ export function createHud(actions: HudActions, totalRounds: number): Hud {
       const shot = m.best!;
       const race = chase(total,best,0,false);
       el('summary-kicker').textContent = m.perfect === results.length ? 'PERFECT RUN' : 'RUN COMPLETE';
-      el('placing').textContent = best === null ? 'FIRST RUN' : total > best ? 'NEW HIGH SCORE' :
+      el('placing').textContent = best === null ? 'FIRST RUN' : total > best ? 'BEAT THE LEADER' :
         total === best ? 'TIED THE LEADER' : fmt(race.need)+' TO TAKE #1';
       el('target').textContent = rank > 1 && next > 1 ? fmt(gap)+' MORE FOR #'+next :
         rank === 1 ? 'NEXT TARGET   '+fmt(target) : 'TARGET   '+fmt(race.target!);

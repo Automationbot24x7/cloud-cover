@@ -101,7 +101,19 @@ if (params.get('r') !== '2d' && (params.get('r') === '3d' || !readSafe())) {
     document.getElementById('world3d')?.remove();
     console.warn('3D renderer unavailable, using safe mode', error);
     r3d = null;
+    writeSafe(true);
   }
+}
+
+/** Show the active fallback without intercepting player input. */
+function showSafeNotice(): void {
+  if (document.getElementById('safe-mode-notice')) return;
+  const notice = document.createElement('div');
+  notice.id = 'safe-mode-notice';
+  notice.setAttribute('role', 'status');
+  notice.textContent = 'SAFE GRAPHICS MODE';
+  notice.style.cssText = 'position:absolute;right:8px;bottom:8px;z-index:10;pointer-events:none;background:#102842;color:white;padding:4px 8px;font:600 12px Barlow,sans-serif';
+  document.getElementById('stage')?.append(notice);
 }
 
 /** Switch to the flat renderer for the rest of this browser session. */
@@ -109,11 +121,18 @@ function useSafeMode(reason: string): void {
   if (!r3d) return;
   console.warn(`Cloud Cover safe mode: ${reason}`);
   input.cancel();
-  r3d.dispose();
+  const previous = r3d;
   r3d = null;
+  try {
+    previous.dispose();
+  } catch (error) {
+    console.warn('Could not dispose 3D renderer', error);
+    previous.canvas.remove();
+  }
   prepareDeck(ctx);
   document.body.classList.remove('r3d');
   writeSafe(true);
+  showSafeNotice();
   resize();
 }
 
@@ -128,7 +147,12 @@ function useFullGraphics(): void {
 // Frame-rate watchdog: three slow 2-second windows in a row (under 28 fps) switch to safe mode.
 const watchdog = { start: 0, frames: 0, strikes: 0, stalls: 0, since: performance.now() };
 function watchFrameRate(now: number, gap: number): void {
-  if (!r3d || document.hidden || now - watchdog.since < 4000) return;
+  if (!r3d) return;
+  if (document.hidden) {
+    watchdog.start = watchdog.frames = watchdog.strikes = watchdog.stalls = 0;
+    return;
+  }
+  if (now - watchdog.since < 4000) return;
   if (gap > 400) {
     // One long pause is a hidden tab or a debugger, not a slow GPU: start the window again.
     // Several in a row is a machine that cannot draw the 3D scene at all.
@@ -138,6 +162,7 @@ function watchFrameRate(now: number, gap: number): void {
     }
     watchdog.start = now;
     watchdog.frames = 0;
+    watchdog.strikes = 0;
     return;
   }
   watchdog.stalls = 0;
@@ -182,7 +207,15 @@ const fixedMaps = (new URLSearchParams(location.search).get('maps') ?? '')
 let lastAimPublish = Number.NEGATIVE_INFINITY;
 let candidate: Shot | null = null;
 let runDay = dayKey();
+let runExpired = false;
+let displayedDay = runDay;
 let liveSnapshot = initialLiveView();
+
+/** Return whether this run may compete for today's leaderboard. */
+function canSaveRun(): boolean {
+  if (runDay !== dayKey()) runExpired = true;
+  return !fixedMaps.length && !runExpired;
+}
 
 /** Publishes live state without interrupting the game if browser messaging is unavailable. */
 function sendLive(message: LiveMessage): void {
@@ -202,11 +235,8 @@ const lastPointer = { x: 0, y: 0 };
 
 const game = createGame({
   onRound: (index, level) => {
-    if (index === 0) {
-      candidate = null;
-      runDay = dayKey();
-    }
-    const practice = fixedMaps.length > 0 || runDay !== dayKey();
+    if (index === 0) candidate = null;
+    const practice = !canSaveRun();
     const leader = practice ? null : loadToday()[0]?.score ?? null;
     sendLive({ type: 'round', index, total: game.totalRounds, levelId: level.id, leader, intro: true, practice });
     hud.showRound(index, level, game.totalRounds, leader, game.state.score);
@@ -240,7 +270,7 @@ const game = createGame({
     hud.showResult(result, game.state.roundIndex);
   },
   onSummary: (results, score) => {
-    const par = fixedMaps.length || runDay !== dayKey() ? undefined : parFor(game.state.run);
+    const par = canSaveRun() ? parFor(game.state.run) : undefined;
     sendLive({
       type: 'summary', practice: par === undefined,
       score,
@@ -253,12 +283,11 @@ const game = createGame({
 
 const hud = createHud(
   {
-    canSave: () => !fixedMaps.length && runDay === dayKey(),
+    canSave: canSaveRun,
     commit: receipt => {
-      if (receipt && candidate && runDay === dayKey(receipt.at)) {
-        receipt.highlight = saveShot(candidate, receipt.name, runDay);
-      }
-      sendLive({ type: 'commit', receipt });
+      const eligible = receipt && canSaveRun() && runDay === dayKey(receipt.at) ? receipt : null;
+      if (eligible && candidate) eligible.highlight = saveShot(candidate, eligible.name, runDay);
+      sendLive({ type: 'commit', receipt: eligible });
     },
     play: () => {
       unlock();
@@ -266,6 +295,8 @@ const hud = createHud(
       if (demoOn) stopDemo();
       hud.hideAttract();
       runStarted = performance.now();
+      runDay = dayKey();
+      runExpired = false;
       game.start();
     },
     reset: () => {
@@ -278,6 +309,7 @@ const hud = createHud(
 
 const input = bindInput(document.getElementById('stage')!, game, toWorld, unlock, lastPointer);
 window.addEventListener('resize', resize);
+if (!r3d) showSafeNotice();
 
 if (import.meta.env.DEV) {
   // Handle for automated play-tests in the dev server only. Not present in the built game.
@@ -397,6 +429,16 @@ function updateAttract(dt: number): void {
 }
 
 function frame(now: number): void {
+  const today = dayKey();
+  if (today !== displayedDay) {
+    displayedDay = today;
+    if (game.state.phase === 'attract') hud.showAttract();
+    else if (!canSaveRun()) {
+      hud.expireDaily();
+      liveSnapshot = { ...liveSnapshot, practice: true, leader: null, receipt: null, at: Date.now() };
+      publishLiveSnapshot(liveSnapshot);
+    }
+  }
   watchFrameRate(now, now - last);
   // Clamp the step so a stalled tab does not fast-forward the round timer.
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -483,6 +525,7 @@ else {
   renderWorld(ctx,hero.state,reduced,true);
 }
 last = performance.now();
+watchdog.since = last;
 attractEl.removeEventListener('click',joinEarly);
 document.body.classList.remove('starting');
 const takeoff = document.getElementById('takeoff')!;

@@ -10,7 +10,7 @@ import { chainName, chase, mastery, nextTarget } from './core/competition';
 import { GRADE_LABEL } from './core/resolution';
 import { renderBoardRows } from './game/boardRows';
 import { LEVELS } from './game/levels';
-import { initialLiveView, onLive, onLiveSnapshot, reduceLive, requestLiveSnapshot, type LiveView } from './game/live';
+import { initialLiveView, onLive, onLiveSnapshot, reduceLive, requestLiveSnapshot, summaryLabel, type LiveView } from './game/live';
 import { drawCourier } from './game/portrait';
 import { prepareDeck } from './game/render';
 import { loadShot, replayLoop } from './game/replay';
@@ -76,10 +76,7 @@ function summary(v: LiveView) {
   const stats = mastery(v.results);
   drawCourier(el('victory') as HTMLCanvasElement, stats.perfect, receipt?.record);
   el('finish').dataset.record = String(!!receipt?.record);
-  const record = v.leader !== null && v.totalScore > v.leader;
-  const label = v.practice ? 'RUN COMPLETE' : receipt ? receipt.record ? 'NEW HIGH SCORE' : 'SCORE SAVED' :
-    v.entry === 'failed' ? 'SCORE NOT SAVED' : record ? 'NEW HIGH SCORE' : 'RUN COMPLETE';
-  put('finish-label', label);
+  put('finish-label', summaryLabel(v));
   put('headline', v.practice ? 'UNRANKED' : receipt ? receipt.name + '   ·   #' + receipt.rank + ' TODAY' :
     v.entry === 'failed' ? 'UNRANKED' : 'YOUR SCORE');
   el('finish').dataset.saved = String(!!receipt);
@@ -133,8 +130,7 @@ function draw(now: number) {
     v.entry === 'failed' ? 'UNRANKED' : race.target === null ? 'FIRST RUN' :
     race.outOfReach && remaining > 0 ? '#1 OUT OF REACH' :
     race.need ? fmt(race.need) + ' TO TAKE #1' : 'PAST THE RECORD');
-  const leading = end && v.entry !== 'failed' &&
-    (v.receipt ? v.receipt.rank === 1 : v.leader === null || v.totalScore > v.leader);
+  const leading = end && v.receipt?.rank === 1;
   put('target-line', highlight ? (replay.result.pro ? 'FINAL   /   1.5X POINTS' : 'PERFECT COVER') : idle ? 'HIDE THE CROSSING' : v.practice ? 'PRACTICE RUN' :
     leading ? 'NEXT TARGET   '+fmt(nextTarget(v.totalScore,par)) : race.outOfReach && remaining > 0 ?
     fmt(race.need)+' TO TAKE #1' : race.target !== null ? 'TARGET   ' + fmt(race.target) : 'PAR   ' + fmt(par));

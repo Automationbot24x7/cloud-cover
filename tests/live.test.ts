@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { initialLiveView, reduceLive, type LiveMessage } from '../src/game/live';
+import { initialLiveView, reduceLive, summaryLabel, type LiveMessage } from '../src/game/live';
 
 describe('live view reducer', () => {
+  it('only announces a saved record after a successful score commit', () => {
+    const pending = { ...initialLiveView(), status: 'summary' as const, leader: 100, totalScore: 200 };
+    expect(summaryLabel(pending)).toBe('RUN COMPLETE');
+    const failed = reduceLive(pending, { type: 'commit', receipt: null });
+    expect(summaryLabel(failed)).toBe('SCORE NOT SAVED');
+    const saved = reduceLive(pending, { type: 'commit', receipt: { name: 'ABC', rank: 1, at: 1, record: true, highlight: false } });
+    expect(summaryLabel(saved)).toBe('NEW HIGH SCORE');
+    expect(summaryLabel({ ...pending, practice: true })).toBe('RUN COMPLETE');
+  });
   it('reduces a full run while keeping cumulative score and saved runners', () => {
     let view = initialLiveView();
     const messages: LiveMessage[] = [
