@@ -44,6 +44,33 @@
   color: var(--white);
 }
 
+.operator-mode {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  margin-bottom: calc(var(--u) * 12);
+  color: var(--muted);
+  font-family: var(--display), sans-serif;
+  font-size: calc(var(--u) * 22);
+  font-weight: 700;
+}
+
+.operator-select {
+  flex: 1;
+  padding: calc(var(--u) * 8) calc(var(--u) * 12);
+  border: 1px solid var(--cyan);
+  background: var(--navy-900);
+  color: var(--white);
+  font-family: var(--display), sans-serif;
+  font-size: calc(var(--u) * 22);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.operator-select:focus-visible {
+  outline: 2px solid var(--cyan);
+}
+
 .operator-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

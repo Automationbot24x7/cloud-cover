@@ -1,8 +1,8 @@
 import { REVEAL_SECONDS, RUN_LENGTH, RUN_START, type RoundResolution, type RoundResult } from '../core/resolution';
 export { SQUAD_SIZE, type Grade, type RoundResult } from '../core/resolution';
 import type { Flight } from '../core/flight';
-import type { Coverage, Segment, ThrowResult, Vec } from '../core/types';
-import type { Level } from './levels';
+import type { Coverage, RunMode, Segment, ThrowResult, Vec } from '../core/types';
+import { THROW, type Level } from './levels';
 
 export type Phase = 'attract' | 'intro' | 'aim' | 'flight' | 'reveal' | 'result' | 'summary';
 
@@ -49,6 +49,8 @@ export interface GameState {
   /** Seconds since the page loaded. Drives idle animation. */
   clock: number;
 
+  /** The rules of this run. Normal on the title, in the demo and in house play. */
+  mode: RunMode;
   roundIndex: number;
   /** The final round of a full run: the hardest map, worth more. */
   pro: boolean;
@@ -123,6 +125,11 @@ export const TIMING = {
   reveal: REVEAL_SECONDS,
   result: 1.45,
 } as const;
+
+/** Return how far the throw is charged. Hard reads the fixed ruler, Normal the aimed route. */
+export function pullShare(s: GameState): number {
+  return s.charge / (s.mode === 'hard' ? THROW.maxRange : Math.max(1, s.preview.length));
+}
 
 export const smooth = (t: number) => {
   const k = Math.max(0, Math.min(1, t));

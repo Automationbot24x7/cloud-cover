@@ -1,12 +1,26 @@
+import { modeOf, windowBonusFor } from '../core/hard';
 import { PRO_MULTIPLIER, scoreThrow, SQUAD_SIZE, type RoundResult } from '../core/resolution';
 import { LEVELS } from './levels';
 import { routeCue } from './routeCue';
+
+/** The Hard map brief. It names no direction. */
+export const HARD_BRIEF = 'HIDE ALL FIVE. A WIDER WINDOW PAYS MORE.';
+/** The Hard recap tip. It promises no route and no bank points. */
+export const HARD_TIP = 'SAVE ALL FIVE. GET 4 POINTS PER ms UP TO 320.';
+
+/** Return the Hard result line: the measured window and its points, or `WINDOW +0` when none was earned. */
+export function windowLine(result: RoundResult, forfeit = false): string {
+  const ms = result.windowMs ?? 0;
+  if (forfeit || !(ms > 0) || result.saved < SQUAD_SIZE) return 'WINDOW +0';
+  return `RELEASE WINDOW ${ms} ms +${result.windowBonus ?? windowBonusFor(ms)}`;
+}
 
 function course(r: RoundResult) {
   return LEVELS.find(l => l.id === r.levelId)!;
 }
 
 export function nextThrow(results: RoundResult[], tips?: WeakMap<RoundResult,string>) {
+  if (results.some(r => modeOf(r) === 'hard')) return HARD_TIP;
   // Compare the cover component only. Timing and bank bonuses depend
   // on the next throw and should never be promised on the recap.
   const full = scoreThrow(1,0,0,false).basePoints;

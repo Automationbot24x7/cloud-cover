@@ -109,7 +109,7 @@ it('never promotes uncommitted tags or leaks late percentages across a snapshot'
   v = structuredClone(reduceLive(v,{type:'summary',score:1201,saved:5,squad:30}));
   expect(v).toMatchObject({entry:'pending',receipt:null,results:[round.result]});
   expect(reduceLive(v,{type:'idle'}).receipt).toBeNull();
-  const receipt = {name:'JET',at:1,rank:1,record:true,highlight:true};
+  const receipt = {name:'QPV',at:1,rank:1,record:true,highlight:true};
   const failure = reduceLive(v,{type:'commit',receipt:null});
   expect(reduceLive(failure,{type:'commit',receipt})).toMatchObject({entry:'failed',receipt:null});
   expect(reduceLive(v,{type:'commit',receipt})).toMatchObject({entry:'saved',receipt});
@@ -177,14 +177,14 @@ it('keeps a committed score when the separate highlight write fails',()=>{
   storage();
   const {shot} = clean();
   const at = Date.now();
-  expect(saveScore({name:'JET',score:1234,saved:5,squad:5,at})).toBe(1);
+  expect(saveScore({name:'QPV',score:1234,saved:5,squad:5,at})).toBe(1);
   const set = localStorage.setItem.bind(localStorage);
   vi.spyOn(localStorage,'setItem').mockImplementation((key,value)=>{
     if (key === SHOT_KEY) throw new DOMException('full','QuotaExceededError');
     set(key,value);
   });
-  expect(saveShot(shot,'JET')).toBe(false);
-  expect(loadToday(at).map(e=>e.name)).toEqual(['JET']);
+  expect(saveShot(shot,'QPV')).toBe(false);
+  expect(loadToday(at).map(e=>e.name)).toEqual(['QPV']);
   expect(loadShot()).toBeNull();
 });
 

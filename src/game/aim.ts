@@ -45,6 +45,29 @@ export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v
   // A grazing ray can be only one sample wide. Keep its endpoint
   // readable even when the moving ring crosses it.
   const exposed = new Set((s.live ?? s.baseline).lines.filter(l => l.state === 'open').map(l => l.to));
+  const ends = () => {
+    for (const sample of exposed) {
+      const p = project(sample);
+      circle(p, 4.4, '#982611');
+      circle(p, 2.9, '#ffb140');
+    }
+  };
+  const label = (origin: Vec) => {
+    ctx.font = '800 23px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = ink;
+    const y = origin.y < 202 ? origin.y + 60 : origin.y - 56;
+    ctx.fillRect(origin.x-30,y-21,60,29);
+    ctx.fillStyle = 'white';
+    ctx.fillText(spectator ? 'START' : 'YOU',origin.x,y);
+  };
+  if (s.mode === 'hard') {
+    // Hard reads the walls alone: no route, bank, ring, target or percent.
+    if (!s.charging) label(project(s.level.thrower));
+    ends();
+    ctx.restore();
+    return;
+  }
   const opening = s.roundIndex === 0 && s.level.tier === 1;
   const full = s.level.assist === 'full';
   const path = full ? s.preview.path : s.preview.path.slice(0, 3);
@@ -85,21 +108,15 @@ export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v
     ctx.save();
     ctx.translate(x,y);
     ctx.rotate(Math.PI/4);
+    ctx.beginPath();
+    ctx.rect(-8,-8,16,16);
     ctx.fillStyle = i < reached ? cyan : 'white';
-    ctx.fillRect(-8,-8,16,16);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(-8,-8,16,16);
+    ctx.fill();
+    stroke(4,ink);
     ctx.restore();
   });
   if (!s.charging) {
-    ctx.font = '800 23px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = ink;
-    const y = origin.y < 202 ? origin.y + 60 : origin.y - 56;
-    ctx.fillRect(origin.x-30,y-21,60,29);
-    ctx.fillStyle = 'white';
-    ctx.fillText(spectator ? 'START' : 'YOU',origin.x,y);
+    label(origin);
     if (opening && !spectator) {
       const target = project(openingTarget(s.level));
       ctx.save();
@@ -177,10 +194,6 @@ export function drawAim(ctx: CanvasRenderingContext2D, s: GameState, project: (v
       ctx.fillText(ready ? 'RELEASE' : 'HIDDEN',x+66,y+69);
     }
   }
-  for (const sample of exposed) {
-    const p = project(sample);
-    circle(p, 4.4, '#982611');
-    circle(p, 2.9, '#ffb140');
-  }
+  ends();
   ctx.restore();
 }

@@ -31,6 +31,14 @@
   clip-path: polygon(.48em 0, 100% 0, 100% 100%, 0 100%);
 }
 
+#stage #hud[data-phase=aim] ~ #safe-mode-notice,
+#stage #attract.demo ~ #safe-mode-notice {
+  right:23%; top:calc(24*var(--u)); bottom:auto;
+}
+#stage #hud[data-phase=result]:is([data-review=shot],[data-review=clock]) ~ #safe-mode-notice {
+  top:auto; bottom:calc(94*var(--u));
+}
+
 #safe-mode-notice::before {
   content: '';
   display: inline-block;
@@ -1171,3 +1179,80 @@ body:not(.starting) #takeoff { opacity:0; }
 #hud[data-phase=result][data-review=shot] #meter {
   display:block; left:26%; width:35%; bottom:calc(25*var(--u));
 }
+
+/* ---------- Hard ---------- */
+
+/* One smaller real button beside PLAY NOW, outside the title group, so it stays in the demo.
+   Its centre sits level with PLAY NOW on the title's slight upward slope, clear below the promise. */
+#hard {
+  position:absolute; left:31%; top:70.2%; z-index:1;
+  transform:translateY(-50%) rotate(-3deg);
+  display:grid; justify-items:center; align-content:center; gap:calc(4*var(--u));
+  min-height:max(44px, calc(70*var(--u))); min-width:calc(170*var(--u));
+  padding:calc(6*var(--u)) calc(26*var(--u));
+  color:white; background:#04182bcf; border:calc(3*var(--u)) solid var(--white);
+  font-family:var(--display), sans-serif; cursor:pointer;
+}
+#hard:hover { background:var(--navy-700); border-color:var(--cyan); }
+.hard-title { font:italic 800 calc(44*var(--u))/1 var(--display); letter-spacing:.04em; }
+#hard-note { font:700 calc(19*var(--u))/1 var(--display); letter-spacing:.16em; color:var(--cyan); }
+.starting:not(.typeset) #hard { visibility:hidden; }
+/* In the demo it sits beside the top label, clear of the cue bar, its meter and PLAY NOW. */
+#attract.demo #hard { top:2%; left:30%; transform:none; }
+
+/* The mode badge on the top bar, the result and the recap. */
+.run-mode, .chip.hard, .summary-mode {
+  color:white; background:var(--coral);
+  font-style:italic; font-weight:800; letter-spacing:.06em;
+}
+.run-mode {
+  font-size:calc(24*var(--u)); line-height:1; padding:.14em .5em; transform:skewX(-12deg);
+}
+.summary-mode {
+  display:inline-block; margin-bottom:calc(8*var(--u));
+  font:italic 800 calc(30*var(--u))/1 var(--display); padding:.12em .55em; transform:skewX(-12deg);
+}
+
+/* Hard shows one plain power ruler in place of the green meter. Fixed 0 to 2800, no target marks. */
+#hud[data-mode=hard] #meter { display:none; }
+#hud[data-mode=hard][data-phase=aim]::after { height:calc(66*var(--u)); }
+#power {
+  position:absolute; left:20%; width:60%; bottom:calc(5*var(--u)); height:calc(56*var(--u));
+  display:grid; grid-template-columns:auto 1fr calc(118*var(--u)); align-items:start;
+  column-gap:calc(18*var(--u)); font-family:var(--display), sans-serif;
+}
+.power-label { font:800 calc(26*var(--u))/calc(22*var(--u)) var(--display); letter-spacing:.06em; }
+.power-scale {
+  position:relative; height:100%;
+  /* Bar track, long marks every 300 and small marks every 100. Five long divisions make one deck width. */
+  background:
+    linear-gradient(#9bb6dc33, #9bb6dc33) 0 0 / 100% calc(22*var(--u)) no-repeat,
+    repeating-linear-gradient(90deg, var(--muted) 0 calc(3*var(--u)), transparent calc(3*var(--u)) calc(100% * 300 / 2800))
+      0 calc(22*var(--u)) / 100% calc(14*var(--u)) no-repeat,
+    repeating-linear-gradient(90deg, var(--muted) 0 calc(2*var(--u)), transparent calc(2*var(--u)) calc(100% * 100 / 2800))
+      0 calc(22*var(--u)) / 100% calc(7*var(--u)) no-repeat;
+  border-right:calc(3*var(--u)) solid var(--muted);
+}
+#power-fill {
+  position:absolute; left:0; top:0; width:100%; height:calc(22*var(--u));
+  background:var(--white); transform-origin:left center; transform:scaleX(0);
+}
+#power-deck {
+  position:absolute; left:calc(100% * 1500 / 2800); top:calc(37*var(--u)); transform:translateX(-50%);
+  font:600 calc(18*var(--u))/1 var(--display); letter-spacing:.06em; color:var(--muted); white-space:nowrap;
+}
+#power-value {
+  font:800 calc(34*var(--u))/calc(26*var(--u)) var(--display); font-variant-numeric:tabular-nums;
+  text-align:right; white-space:nowrap;
+}
+#power-value::after {
+  content:''; display:inline-block; width:0; height:0; margin-left:.2em; vertical-align:middle;
+  border:.26em solid transparent; border-block-width:0; visibility:hidden;
+}
+#power[data-dir=up] #power-value::after { visibility:visible; border-bottom:.4em solid currentColor; }
+#power[data-dir=down] #power-value::after { visibility:visible; border-top:.4em solid currentColor; }
+
+/* The release window on the Hard result: one plain strip, filled by the share of the bonus earned. */
+#toast-out { white-space:pre; }
+#toast-window { height:calc(8*var(--u)); margin-top:calc(8*var(--u)); background:#9bb6dc40; }
+#toast-window-fill { height:100%; background:var(--white); transform-origin:left center; transform:scaleX(0); }

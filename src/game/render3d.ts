@@ -29,7 +29,7 @@ import { padPosition } from '../core/resolution';
 import type { Cloud, Segment, SightLine, Vec } from '../core/types';
 import { ARENA, THROW, type Level } from './levels';
 import { CRESTS, squadPoses } from './squad';
-import { TIMING, arrival, smooth, finalePush, type GameState } from './state';
+import { TIMING, arrival, smooth, finalePush, pullShare, type GameState } from './state';
 
 const CX = 800;
 const CZ = 480;
@@ -1274,7 +1274,7 @@ export function createRenderer3D(canvas: HTMLCanvasElement, allowSoftware = fals
       const t = state.level.thrower;
       const aimAngle = Math.atan2(state.aim.y - t.y, state.aim.x - t.x);
       throwerArrow.rotation.y = -aimAngle;
-      const pull = state.charging ? 0.35 + 0.65 * state.charge / Math.max(1, state.preview.length) : 0;
+      const pull = state.charging ? 0.35 + 0.65 * pullShare(state) : 0;
       // Duck the pitcher back into the launcher before the squad runs.
       const sink = state.phase === 'reveal' ? smooth(state.phaseTime / 0.35) : Number(!!state.resolution);
       throwerFigure.group.scale.setScalar(1.3 * (1-sink));

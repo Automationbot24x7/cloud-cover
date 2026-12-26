@@ -21,6 +21,12 @@
             <strong id="headline"></strong>
             <div id="finish-score"></div>
             <b id="finish-stats"></b>
+            <div id="finish-recap">
+              <span id="finish-cover"></span>
+              <span id="finish-speed"></span>
+              <span id="finish-window"></span>
+              <span id="finish-extra"></span>
+            </div>
           </div>
         </div>
         <footer>
@@ -32,12 +38,14 @@
       </section>
       <aside>
         <div id="race">
+          <span id="board-mode"></span>
           <span id="score-label"></span>
           <strong id="live-total"></strong>
           <div id="gap"></div>
+          <div id="window-strip" hidden><div id="window-fill"></div></div>
           <span id="target-line"></span>
         </div>
-        <h2>TODAY'S TOP TEN</h2>
+        <h2 id="board-heading">TODAY'S TOP TEN</h2>
         <ol class="board-list" id="board"></ol>
         <div id="board-foot"></div>
       </aside>

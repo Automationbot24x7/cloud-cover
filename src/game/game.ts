@@ -2,7 +2,7 @@ import { chargeAt, retimeCharge, TAP_SECONDS } from '../core/charge';
 import { flightPose, makeFlight } from '../core/flight';
 import { aimPoint, computeThrow } from '../core/throw';
 import { resolveRound } from '../core/resolution';
-import type { ThrowResult, Vec } from '../core/types';
+import type { RunMode, ThrowResult, Vec } from '../core/types';
 import { computeCoverage, crossingSamples } from '../core/vision';
 import { chargeTone, sfx } from './audio';
 import { LEVELS, THROW, wallsOf, type Level } from './levels';
@@ -82,8 +82,8 @@ export interface Game {
   /** Button up: throw with the power built so far. */
   release(now?: number): void;
   cancel(): void;
-  /** Begin a fresh run from round one. */
-  start(): void;
+  /** Begin a fresh run from round one. Normal unless Hard is asked for. */
+  start(mode?: RunMode): void;
   /** Return to the idle attract screen. */
   reset(): void;
   totalRounds: number;
@@ -104,6 +104,18 @@ function newRun(options: GameOptions): Level[] {
   return todaysRun(LEVELS, day);
 }
 
+/** Return where the thrower faces before any input. Hard looks level toward the middle of the deck, never at the crossing. */
+export function restingAim(level: Level, index: number, mode: RunMode): Vec {
+  const from = level.thrower;
+  if (mode === 'hard') return { x: from.x + (from.x > 800 ? -320 : 320), y: from.y };
+  const { a, b } = level.crossing;
+  const mid = index === 0 && level.tier === 1 ? openingTarget(level) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const dx = mid.x - from.x;
+  const dy = mid.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: from.x + (dx / len) * 320, y: from.y + (dy / len) * 320 };
+}
+
 export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Game {
   const firstRun = newRun(options);
   const first = firstRun[0];
@@ -111,6 +123,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     phase: 'attract',
     phaseTime: 0,
     clock: 0,
+    mode: 'normal',
     roundIndex: 0,
     pro: false,
     run: firstRun,
@@ -174,14 +187,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.walls = wallsOf(level);
     state.samples = crossingSamples(level);
     state.baseline = computeCoverage(level.watchers, state.samples, state.walls, []);
-    const { a, b } = level.crossing;
-    const mid = index === 0 && level.tier === 1 ? openingTarget(level) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const dx = mid.x - level.thrower.x;
-    const dy = mid.y - level.thrower.y;
-    const len = Math.hypot(dx, dy) || 1;
-    if (!state.aimed) {
-      state.aim = { x: level.thrower.x + (dx / len) * 320, y: level.thrower.y + (dy / len) * 320 };
-    }
+    if (!state.aimed) state.aim = restingAim(level, index, state.mode);
     state.timeLeft = level.seconds;
     state.charging = false;
     state.charge = THROW.minRange;
@@ -228,7 +234,9 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     const thrown = state.thrown;
     if (!thrown) return;
     const level = state.level;
-    state.resolution = resolveRound(level, state.walls, thrown, timeAtThrow, state.pro);
+    state.resolution = state.mode === 'hard'
+      ? resolveRound(level, state.walls, thrown, timeAtThrow, state.pro, 'hard', THROW)
+      : resolveRound(level, state.walls, thrown, timeAtThrow, state.pro);
     state.puffs = makePuffs(level.cloudRadius, state.roundIndex * 977 + Math.round(thrown.landing.x * 3 + thrown.landing.y));
 
     sfx.bloom(delay);
@@ -315,6 +323,13 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.charge = power;
     state.chargeDir = direction;
     state.charged = power >= top ? state.preview : computeThrow(state.level.thrower, aimPoint(state.level.thrower, state.aim, power), state.walls, THROW);
+    if (state.mode === 'hard') {
+      // The preview stays private. Nothing shown or heard depends on where it lands.
+      state.marker = aimPoint(state.level.thrower, state.aim, THROW.minRange);
+      state.live = null;
+      chargeTone.set(power / THROW.maxRange, direction);
+      return;
+    }
     state.marker = state.charged.landing;
     state.live = computeCoverage(state.level.watchers, state.samples, state.walls, [
       { center: state.marker, radius: state.level.cloudRadius },
@@ -473,7 +488,8 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     if (state.phase === 'aim' || state.phase === 'intro') refreshPreview();
   }
 
-  function start(): void {
+  function start(mode: RunMode = 'normal'): void {
+    state.mode = mode;
     state.results = [];
     state.score = 0;
     state.shownScore = 0;
@@ -491,6 +507,7 @@ export function createGame(hooks: GameHooks = {}, options: GameOptions = {}): Ga
     state.score = 0;
     state.shownScore = 0;
     state.aimed = false;
+    state.mode = 'normal';
     chargeTone.stop();
     state.run = newRun(options);
     loadRound(0);

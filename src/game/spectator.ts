@@ -1,7 +1,7 @@
 import { flightPose } from '../core/flight';
 import { aimPoint, computeThrow } from '../core/throw';
 import { computeCoverage, crossingSamples } from '../core/vision';
-import { createGame, makePuffs } from './game';
+import { createGame, makePuffs, restingAim } from './game';
 import { THROW, wallsOf, type Level } from './levels';
 import type { LiveView } from './live';
 import { renderWorld } from './render';
@@ -9,9 +9,11 @@ import { isProRound } from './run';
 import { posesAt } from './squad';
 import { TIMING, type GameState } from './state';
 
+/** Return the board's coverage: the real one once landed, a Normal charging guess, or the baseline. Hard never guesses. */
 export function spectatorCoverage(level: Level, view: LiveView) {
   if (view.resolution) return view.resolution.coverage;
-  const cloud = view.cloud ?? (view.charging && view.marker ? { center: view.marker, radius: level.cloudRadius } : null);
+  const guess = view.mode !== 'hard' && view.charging && view.marker;
+  const cloud = view.cloud ?? (guess ? { center: guess, radius: level.cloudRadius } : null);
   return computeCoverage(level.watchers, crossingSamples(level), wallsOf(level), cloud ? [cloud] : []);
 }
 
@@ -23,11 +25,21 @@ export function spectatorPoses(level: Level, view: LiveView, now: number) {
 // Use the same lightweight arena as safe mode. The board owns no timer,
 // physics steps, game hooks or audio. Only the player's clock advances play.
 let scene: GameState | undefined;
+/** Draw the board's arena and return the squad poses. Each map and mode gets its own scene. */
 export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view: LiveView, clock: number, reduced = false) {
-  if (scene?.level !== level) scene = createGame({}, { maps: [level] }).state;
+  const mode = view.mode === 'hard' ? 'hard' : 'normal';
+  if (scene?.level !== level || scene.mode !== mode) {
+    scene = createGame({}, { maps: [level] }).state;
+    scene.mode = mode;
+  }
   const s = scene;
   s.clock = clock;
   s.roundIndex = view.roundIndex ?? 0;
+  if (!view.sample) {
+    // Before the first sample face where the player's game does: Hard looks level, never at the crossing.
+    const rest = restingAim(level, s.roundIndex, mode);
+    if (s.aim.x !== rest.x || s.aim.y !== rest.y) s.aim = rest;
+  }
   s.pro = isProRound(s.roundIndex, view.roundTotal);
   s.phase = view.status === 'intro' ? 'intro' : view.status === 'aiming' ? 'aim' :
     view.status === 'flying' ? 'flight' : view.status === 'crossing' ? 'reveal' : 'result';
@@ -40,16 +52,22 @@ export function drawSpectator(ctx: CanvasRenderingContext2D, level: Level, view:
   }
   const sample = view.sample;
   s.charging = view.charging;
-  s.live = view.charging ? spectatorCoverage(level, view) : null;
+  // Hard keeps fans and beams at baseline until the real cloud lands.
+  s.live = view.charging && mode !== 'hard' ? spectatorCoverage(level, view) : null;
   if (sample && s.aim !== sample.aim) {
     s.aim = sample.aim;
     s.charge = sample.charge;
     s.chargeDir = sample.direction;
     s.marker = view.marker ?? level.thrower;
-    const o = level.thrower;
-    const path = (range: number) => computeThrow(o, aimPoint(o, s.aim, range), s.walls, THROW);
-    s.preview = path(THROW.maxRange);
-    s.charged = !s.charging ? null : s.charge >= s.preview.length ? s.preview : path(s.charge);
+    if (mode === 'hard') {
+      // Hard builds no route: the pose reads the real charge on the fixed ruler and the aim alone.
+      s.charged = null;
+    } else {
+      const o = level.thrower;
+      const path = (range: number) => computeThrow(o, aimPoint(o, s.aim, range), s.walls, THROW);
+      s.preview = path(THROW.maxRange);
+      s.charged = !s.charging ? null : s.charge >= s.preview.length ? s.preview : path(s.charge);
+    }
   }
   renderWorld(ctx, s, reduced, false, true);
   // The queue can trace a fast bank. Reveal the route only as the

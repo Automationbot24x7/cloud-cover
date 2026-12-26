@@ -25,6 +25,7 @@
               />
             </svg>
             <span>CLOUD COVER</span><span id="route-cue"></span>
+            <span class="run-mode" id="run-mode" hidden>HARD</span>
           </div>
           <div class="round">
             <span id="round-no"></span><div class="pips" id="pips"></div>
@@ -38,6 +39,11 @@
         <div class="timer"><div class="timer-fill" id="timer-fill"></div></div>
         <div class="hint" id="hint"></div>
         <div id="meter"><canvas id="profile" width="960" height="34"></canvas><i id="needle"></i></div>
+        <div id="power" hidden>
+          <span class="power-label">POWER</span>
+          <div class="power-scale"><div id="power-fill"></div><span id="power-deck">1 DECK WIDTH</span></div>
+          <strong id="power-value">0</strong>
+        </div>
         <div id="review"><span>NEXT TIME</span><strong id="advice"></strong></div>
         <div id="chase"></div>
 
@@ -60,6 +66,7 @@
             <div class="toast-grade" id="toast-out"></div>
             <div id="toast-grade"></div>
             <div id="toast-percent"></div>
+            <div id="toast-window" hidden><div id="toast-window-fill"></div></div>
           </div>
           <span class="toast-chips" id="toast-chips"></span>
           <strong id="toast-points"></strong>
@@ -85,6 +92,7 @@
           <div class="control">Hold to charge. Release on green.</div>
           <div id="best"></div>
         </div>
+        <button id="hard" type="button"><span class="hard-title">HARD</span><span id="hard-note">POWER ONLY</span></button>
         <div class="attract-demo" aria-hidden="true">
           <div class="demo-mouse"></div>
           <div class="attract-demo-tag"></div>
@@ -112,6 +120,7 @@
             <div id="improve"></div>
           </div>
           <div class="claim">
+            <div class="summary-mode" id="summary-mode" hidden>HARD</div>
             <div id="placing"></div>
             <div id="target"></div>
             <div class="summary-par" id="summary-par"></div>

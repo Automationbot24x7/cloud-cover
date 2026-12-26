@@ -6,8 +6,8 @@ import '@fontsource/barlow/500.css';
 import './style.css';
 import './operator.css';
 
-import { LIVE_READOUT_ROUNDS, SQUAD_SIZE } from './game/state';
-import type { Vec } from './core/types';
+import { LIVE_READOUT_ROUNDS, SQUAD_SIZE, pullShare } from './game/state';
+import type { RunMode, Vec } from './core/types';
 import { prepareAudio, isMuted, setMuted, unlock, updateMusic } from './game/audio';
 import { releaseMeter } from './game/meter';
 import { createDemo, demoCue, TITLE_SECONDS } from './game/demo';
@@ -39,13 +39,22 @@ import { registerServiceWorker } from './pwa';
 // the scene warms up belongs to the first round, even on a cold machine.
 const attractEl = document.getElementById('attract')!;
 const play = document.getElementById('play')!;
-let joined = false;
+const hardButton = document.getElementById('hard');
+const hardNote = document.getElementById('hard-note');
+if (!hardButton || !hardNote) throw new Error('Missing Hard start controls');
+const checkedHardButton = hardButton;
+const checkedHardNote = hardNote;
+/** The mode of the first valid click while the scene warms up. Later clicks never change it. */
+let joined: RunMode | null = null;
 function joinEarly(e: MouseEvent) {
-  if ((e.target as Element).closest('#motion')) return;
+  const target = e.target as Element;
+  if (target.closest('#motion')) return;
   e.stopImmediatePropagation();
+  if (joined) return;
   unlock();
-  joined = true;
-  play.textContent = 'JOINING...';
+  joined = target.closest('#hard') ? 'hard' : 'normal';
+  if (joined === 'hard') checkedHardNote.textContent = 'JOINING...';
+  else play.textContent = 'JOINING...';
 }
 attractEl.addEventListener('click',joinEarly);
 const typeReady = Promise.allSettled([
@@ -231,21 +240,30 @@ function sendLiveIdle(): void {
 
 /** Last pointer position on screen, for the HOLD ring after a quick tap. */
 const lastPointer = { x: 0, y: 0 };
+/** Whether the round timer ran out on this round, for the Hard result. */
+let roundTimedOut = false;
 
 const game = createGame({
   onRound: (index, level) => {
     if (index === 0) candidate = null;
+    roundTimedOut = false;
+    const mode = game.state.mode;
     const practice = !canSaveRun();
-    const leader = practice ? null : loadToday()[0]?.score ?? null;
-    sendLive({ type: 'round', index, total: game.totalRounds, levelId: level.id, leader, intro: true, practice });
-    hud.showRound(index, level, game.totalRounds, leader, game.state.score);
+    const leader = practice ? null : loadToday(Date.now(), mode)[0]?.score ?? null;
+    // Normal messages keep their original shape. Only Hard names its mode.
+    sendLive({ type: 'round', index, total: game.totalRounds, levelId: level.id, leader, intro: true, practice,
+      ...(mode === 'hard' ? { mode } : {}) });
+    hud.showRound(index, level, game.totalRounds, leader, game.state.score, mode);
   },
   onAim: () => hud.showAim(),
   onTap: () => {
     const box = (document.getElementById('stage') as HTMLElement).getBoundingClientRect();
     hud.showHold(lastPointer.x - box.left, lastPointer.y - box.top);
   },
-  onTimeUp: () => hud.showTimeUp(),
+  onTimeUp: () => {
+    roundTimedOut = true;
+    hud.showTimeUp();
+  },
   onThrow: () => {
     input.cancel();
     sendLive({ type: 'flight', marker: { ...game.state.canister }, flight: game.state.flight! });
@@ -265,18 +283,22 @@ const game = createGame({
       saved: result.saved,
       points: result.points,
       score: game.state.score,
+      ...(result.mode === 'hard' ? { mode: 'hard' as const, windowMs: result.windowMs ?? 0,
+        windowBonus: result.windowBonus ?? 0, timeUp: roundTimedOut } : {}),
     });
     hud.showResult(result, game.state.roundIndex);
   },
   onSummary: (results, score) => {
-    const par = canSaveRun() ? parFor(game.state.run) : undefined;
+    const mode = game.state.mode;
+    const par = canSaveRun() ? parFor(game.state.run, mode) : undefined;
     sendLive({
       type: 'summary', practice: par === undefined,
       score,
       saved: results.reduce((total, result) => total + result.saved, 0),
       squad: game.totalRounds * SQUAD_SIZE,
+      ...(mode === 'hard' ? { mode } : {}),
     });
-    hud.showSummary(results, score, par);
+    hud.showSummary(results, score, par, mode);
   },
 }, { maps: fixedMaps });
 
@@ -288,7 +310,7 @@ const hud = createHud(
       if (eligible && candidate) eligible.highlight = saveShot(candidate, eligible.name, runDay);
       sendLive({ type: 'commit', receipt: eligible });
     },
-    play: () => {
+    play: (mode = 'normal') => {
       unlock();
       setMuted(isMuted());
       if (demoOn) stopDemo();
@@ -296,7 +318,7 @@ const hud = createHud(
       runStarted = performance.now();
       runDay = dayKey();
       runExpired = false;
-      game.start();
+      game.start(mode);
     },
     reset: () => {
       game.reset();
@@ -462,12 +484,14 @@ function frame(now: number): void {
   hud.frame(game.state);
   const st = game.state;
   if (!frozen && st.phase === 'aim' && (st.charging || liveSnapshot.charging || liveSnapshot.status === 'intro' || now - lastAimPublish >= 40)) {
+    // Hard sends the hand only: no landing marker and no coverage leave the game.
+    const hard = st.mode === 'hard';
     sendLive({
       type: 'aim',
       sample: { aim: { ...st.aim }, charge: st.charge, direction: st.chargeDir, left: st.timeLeft },
-      marker: { ...st.marker },
+      marker: hard ? null : { ...st.marker },
       charging: st.charging,
-      ratio: st.charging && st.roundIndex < LIVE_READOUT_ROUNDS ? st.live?.ratio ?? null : null,
+      ratio: !hard && st.charging && st.roundIndex < LIVE_READOUT_ROUNDS ? st.live?.ratio ?? null : null,
     });
     lastAimPublish = now;
   }
@@ -480,7 +504,8 @@ function frame(now: number): void {
     liveSnapshot = { ...liveSnapshot, at: Date.now() };
     publishLiveSnapshot(liveSnapshot);
   }
-  updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, st.charge / Math.max(1, st.preview.length)) : 0);
+  // Hard follows the fixed power scale, so the music never hints at the route.
+  updateMusic(st.phase, st.phase === 'aim' && st.charging ? Math.min(1, pullShare(st)) : 0);
 
   const title = !demoOn && st.phase === 'attract';
   if (title) {
@@ -541,6 +566,7 @@ const takeoff = document.getElementById('takeoff')!;
 setTimeout(() => takeoff.remove(),450);
 if (joined) {
   play.textContent = 'PLAY NOW';
-  play.click();
+  checkedHardNote.textContent = 'POWER ONLY';
+  (joined === 'hard' ? checkedHardButton : play).click();
 }
 requestAnimationFrame(frame);

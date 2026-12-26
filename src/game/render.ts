@@ -11,7 +11,7 @@ import type { SightLine, Vec } from '../core/types';
 import { ARENA, WORLD } from './levels';
 import { padPosition } from '../core/resolution';
 import { CRESTS, squadPoses } from './squad';
-import { TIMING, arrival, smooth, finalePush, type GameState } from './state';
+import { TIMING, arrival, smooth, finalePush, pullShare, type GameState } from './state';
 
 export const COLOR = {
   blue: '#19a7ff',
@@ -343,7 +343,7 @@ function drawThrower(ctx: CanvasRenderingContext2D, state: GameState, reduced: b
   const push = reduced ? 0 : 9*followThrough(state);
   ctx.translate(t.x+Math.cos(dir)*push, t.y+Math.sin(dir)*push);
   if (state.charging) {
-    const pull = 3 + 6 * state.charge / Math.max(1, state.preview.length);
+    const pull = 3 + 6 * pullShare(state);
     ctx.translate(-Math.cos(dir) * pull, -Math.sin(dir) * pull);
   }
   ctx.strokeStyle = `rgba(20, 121, 255, ${0.5 + 0.25 * breathe})`;

@@ -1,3 +1,4 @@
+import type { RunMode } from '../core/types';
 import { dayKey } from './run';
 import { clearToday, loadToday, onScoresChanged, scoresToCsv, todayStats } from './store';
 
@@ -49,6 +50,15 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
   dismiss.type = 'button';
   dismiss.addEventListener('click', close);
   title.append(dismiss);
+  const pick = element('label', 'operator-mode', 'Board');
+  const select = element('select', 'operator-select');
+  for (const [value, text] of [['normal', 'Normal'], ['hard', 'Hard']] as const) {
+    const option = element('option', '', text);
+    option.value = value;
+    select.append(option);
+  }
+  select.value = 'normal';
+  pick.append(select);
   const stats = element('div', 'operator-stats');
   const runs = element('div', 'operator-stat');
   const best = element('div', 'operator-stat');
@@ -62,17 +72,20 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
   const clear = button("Clear today's board");
   clear.classList.add('operator-danger');
   stats.append(runs, best, average);
-  panel.append(title, stats, reset, board, note, sound, graphics, download, clear);
+  panel.append(title, pick, stats, reset, board, note, sound, graphics, download, clear);
   backdrop.append(panel);
   stage.append(backdrop);
 
   let clearDeadline = 0;
   let clearTimer: number | undefined;
+  let mode: RunMode = 'normal';
+  /** The local day and board a pending clear was armed for. */
+  let armed: { day: string; mode: RunMode } | null = null;
   const canvasPointers = new Set<number>();
 
-  /** Returns the panel's current statistics in its display. */
+  /** Returns the panel's current statistics in its display, for the selected board. */
   function refreshStats(): void {
-    const current = todayStats();
+    const current = todayStats(Date.now(), mode);
     runs.textContent = `RUNS  ${current.runs.toLocaleString('en-US')}`;
     best.textContent = `BEST  ${current.best.toLocaleString('en-US')}`;
     average.textContent = `AVERAGE  ${current.average.toLocaleString('en-US')}`;
@@ -92,9 +105,17 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
   /** Returns the clear button to its unconfirmed state. */
   function resetClear(): void {
     clearDeadline = 0;
+    armed = null;
     window.clearTimeout(clearTimer);
     clearTimer = undefined;
-    clear.textContent = "Clear today's board";
+    clear.textContent = mode === 'hard' ? "Clear today's Hard board" : "Clear today's board";
+  }
+
+  /** Returns the board buttons and stats to the selected mode, cancelling a pending clear. */
+  function refreshMode(): void {
+    download.textContent = mode === 'hard' ? "Download today's Hard scores (CSV)" : "Download today's scores (CSV)";
+    resetClear();
+    refreshStats();
   }
 
   /** Returns the panel to its closed state. */
@@ -127,13 +148,17 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
     actions.toggleGraphics();
     refreshGraphics();
   });
+  select.addEventListener('change', () => {
+    mode = select.value === 'hard' ? 'hard' : 'normal';
+    refreshMode();
+  });
   download.addEventListener('click', () => {
     const now = Date.now();
-    const csv = scoresToCsv(loadToday(now));
+    const csv = scoresToCsv(loadToday(now, mode), mode);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `cloud-cover-scores-${dateForFilename(now)}.csv`;
+    link.download = `cloud-cover-${mode === 'hard' ? 'hard-' : ''}scores-${dateForFilename(now)}.csv`;
     stage.append(link);
     link.click();
     link.remove();
@@ -141,14 +166,23 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
   });
   clear.addEventListener('click', () => {
     const now = Date.now();
+    // Check here, not on the next poll: a confirmation just after midnight or on another board
+    // only cancels, and never clears a board it was not armed for.
+    const same = armed !== null && armed.day === dayKey(now) && armed.mode === mode;
+    if (clearDeadline && !same) {
+      resetClear();
+      refreshStats();
+      return;
+    }
     if (clearDeadline && now <= clearDeadline) {
-      clearToday(now);
+      clearToday(now, mode);
       resetClear();
       refreshStats();
       return;
     }
     resetClear();
     clearDeadline = now + 3000;
+    armed = { day: dayKey(now), mode };
     clear.textContent = 'Click again to clear';
     clearTimer = window.setTimeout(resetClear, 3000);
   });
@@ -159,6 +193,8 @@ export function createOperatorPanel(actions: OperatorActions): { toggle(): void;
     const current = dayKey();
     if (current !== date) {
       date = current;
+      // A confirmation from yesterday must not clear the new day.
+      resetClear();
       refreshStats();
     }
   }, 1000);
