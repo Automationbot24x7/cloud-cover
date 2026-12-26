@@ -55,6 +55,9 @@ export interface ThrowResult {
   length: number;
 }
 
+/** The rules of a run. Separate from the final multiplier, practice and graphics. */
+export type RunMode = 'normal' | 'hard';
+
 /** A deployed smoke cloud. Blocks sight, does not block throws. */
 export interface Cloud {
   center: Vec;

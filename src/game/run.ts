@@ -1,5 +1,8 @@
-import { scoreThrow } from '../core/resolution';
+import { HARD_PAR_WINDOW_MS } from '../core/hard';
+import { scoreHardThrow, scoreThrow } from '../core/resolution';
 export { PRO_MULTIPLIER } from '../core/resolution';
+import type { RunMode } from '../core/types';
+export type { RunMode } from '../core/types';
 import type { Level, Tier } from './levels';
 
 /** The difficulty of each of the six rounds in a run. The last round is the Map of the Day. */
@@ -13,11 +16,14 @@ export function isProRound(index: number, total: number): boolean {
 /**
  * Today's par: the score of a sharp run on these maps. Full cover on every map, thrown with half the timer left,
  * and one bank shot on maps from tier 3 (two on the Map of the Day tier), matching the points rules in resolution.ts.
+ * Hard par is five safe at half time with a 40 ms release window on every map.
  */
-export function parFor(run: readonly Level[]): number {
+export function parFor(run: readonly Level[], mode: RunMode = 'normal'): number {
   return run.reduce((sum, level, i) => {
+    const pro = isProRound(i, run.length);
+    if (mode === 'hard') return sum + scoreHardThrow(1, 0.5, HARD_PAR_WINDOW_MS, pro).points;
     const banks = level.tier >= 5 ? 2 : level.tier >= 3 ? 1 : 0;
-    return sum + scoreThrow(1, banks, 0.5, isProRound(i, run.length)).points;
+    return sum + scoreThrow(1, banks, 0.5, pro).points;
   }, 0);
 }
 

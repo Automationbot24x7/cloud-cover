@@ -1,4 +1,5 @@
-import type { Cloud, Coverage, Segment, SightLine, ThrowResult, Vec } from './types';
+import { HARD_SPEED_POINTS, releaseWindow, windowBonusFor, type WindowCourse } from './hard';
+import type { Cloud, Coverage, RunMode, Segment, SightLine, ThrowOptions, ThrowResult, Vec } from './types';
 import { CHECK_SAMPLES, computeCoverage, crossingSamples } from './vision';
 
 export const SQUAD_SIZE = 5;
@@ -24,6 +25,12 @@ export interface RoundResult {
   bounces: number;
   /** Scored as the pro round (points multiplied). */
   pro: boolean;
+  /** Set on Hard results only. A missing mode is Normal. */
+  mode?: RunMode;
+  /** Hard only. Whole ms of the release window, never capped. */
+  windowMs?: number;
+  /** Hard only. Window points before the final multiplier. */
+  windowBonus?: number;
 }
 
 export interface Runner {
@@ -104,6 +111,15 @@ export function scoreThrow(ratio: number, bounces: number, timeShare: number, pr
   return { basePoints, timeBonus, styleBonus, points };
 }
 
+/** Return the Hard score parts. No bank points, and the window pays 4 points per ms up to 320. */
+export function scoreHardThrow(ratio: number, timeShare: number, windowMs: number, pro: boolean) {
+  const basePoints = Math.round(800 * ratio);
+  const timeBonus = ratio >= 0.5 ? Math.round(HARD_SPEED_POINTS * Math.max(0, Math.min(1, timeShare))) : 0;
+  const windowBonus = windowBonusFor(windowMs);
+  const points = Math.round((basePoints + windowBonus + timeBonus) * (pro ? PRO_MULTIPLIER : 1));
+  return { basePoints, timeBonus, styleBonus: 0, windowBonus, points };
+}
+
 interface Course {
   id: string;
   crossing: Segment;
@@ -112,8 +128,22 @@ interface Course {
   seconds: number;
 }
 
+/** Return true when a course carries the thrower a release window is measured from. */
+function hasThrower(level: Course & Partial<WindowCourse>): level is Course & WindowCourse {
+  return level.thrower !== undefined;
+}
+
+/** Return the real landing, lines, runners and score. Normal unless Hard is given with the throw options. */
 export function resolveRound(
   level: Course, walls: Segment[], thrown: ThrowResult, timeLeft: number, pro: boolean,
+): RoundResolution;
+export function resolveRound(
+  level: Course & WindowCourse, walls: Segment[], thrown: ThrowResult, timeLeft: number, pro: boolean,
+  mode: RunMode, options: ThrowOptions,
+): RoundResolution;
+export function resolveRound(
+  level: Course & Partial<WindowCourse>, walls: Segment[], thrown: ThrowResult, timeLeft: number, pro: boolean,
+  mode: RunMode = 'normal', options?: ThrowOptions,
 ): RoundResolution {
   const cloud = { center: thrown.landing, radius: level.cloudRadius };
   const samples = crossingSamples(level);
@@ -138,9 +168,13 @@ export function resolveRound(
     return { start, eventAt, position, exposure: visible.get(position)! };
   });
 
-  const result = {
-    levelId: level.id, ratio, grade: gradeFor(ratio), saved, pro, bounces: thrown.bounces,
-    ...scoreThrow(ratio, thrown.bounces, timeLeft / level.seconds, pro),
-  };
+  const common = { levelId: level.id, ratio, grade: gradeFor(ratio), saved, pro, bounces: thrown.bounces };
+  if (mode !== 'hard') {
+    const result = { ...common, ...scoreThrow(ratio, thrown.bounces, timeLeft / level.seconds, pro) };
+    return { thrown, cloud, coverage, runners, result };
+  }
+  const windowMs = options && hasThrower(level) ? releaseWindow(level, walls, thrown, coverage, timeLeft, options).windowMs : 0;
+  const share = level.seconds > 0 ? timeLeft / level.seconds : 0;
+  const result: RoundResult = { ...common, mode, windowMs, ...scoreHardThrow(ratio, share, windowMs, pro) };
   return { thrown, cloud, coverage, runners, result };
 }
