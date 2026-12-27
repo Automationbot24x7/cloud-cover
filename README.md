@@ -1,73 +1,74 @@
 # Cloud Cover
 
-**Bank the smoke. Hide the crossing. Save the squad.**
+**One cloud. Five chicks. Can you hide the crossing from the orange scanners?**
 
-A 90-second mini game for an esports event booth. Point, hold to power up, release: the smoke canister banks off the walls like a pool ball and blooms into a cloud. Every sight line the cloud cuts between the watchers and the crossing is one your squad runs through unseen.
+[Play Cloud Cover](https://automationbot24x7.github.io/cloud-cover/) · [Open the live board](https://automationbot24x7.github.io/cloud-cover/board.html) · [Watch the 2:08 demo](https://youtu.be/RGXMe3QHBUQ)
 
-**Play it:** https://automationbot24x7.github.io/cloud-cover/ (mouse or touch, works offline after the first visit)
-**Booth spectator screen:** https://automationbot24x7.github.io/cloud-cover/board.html
+Cloud Cover is a booth game for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026, Category 3 (Event Mini Game). One player gets the mouse. Everyone waiting gets a view from above on a second screen, so they can spot a bank shot and call it before the throw.
 
-Built for the Cloud9 x JetBrains *Sky's The Limit* Hackathon 2026, Category 3: Event Mini Game.
+## Play the daily six
 
-## Why this game
+1. Click **Play Now** for Normal. Aim with the mouse, hold to set the distance and release on green. If you see no green, try a different angle. You can also play by touch.
+2. Block the orange sight lines with your cloud. Throw straight or bank it off a wall. If you block every open line, all five chicks make it across.
+3. You get one throw per arena. Each day the booth draws six arenas from a pool of 18. Everyone gets the same six. The **final round scores 1.5x** in both modes.
+4. Enter a three-letter tag and choose **Save Score**, or choose **Skip**. The booth resets for the next player.
 
-Fans in a booth line have a minute or two, no tutorial and one hand on a mouse. Most booth games test raw reflexes. Cloud Cover tests something competitive players actually practise and rarely get to show off: **reading angles**, bouncing utility off geometry to deny an opponent's line of sight.
+## Hard rewards a shot you can repeat
 
-- **One control.** Aim, hold, release. The power line runs out along the real bounce path and the landing ring shows where it will bloom.
-- **Instant cause and effect.** While you charge, the watchers' red view of the crossing shrinks live and a "% hidden" readout tells you how good the throw is before you let go.
-- **A short, readable story per throw.** The cloud blooms, "GO!", and your five-person squad runs. Anyone a camera can still see is tagged by an orange bolt, topples over and is marked OUT, and the tally shows how many made it.
-- **Six rounds, about 90 seconds**, rising from a straight drop to bank shots off slanted walls with only the first bounce shown.
-- **Zig-zag trick shots and a PRO round.** The canister can bank up to five times, and each bank on a good cover scores extra. The last map of the run is the PRO round: the hardest map of the day, with a power bar and 1.5x points.
-- **The same six maps for everyone each day**, drawn by difficulty from a pool of 18 and ending on the **Map of the Day**, so the leaderboard is a fair contest and regulars come back tomorrow.
-- **A sunlit sky-deck in 3D**: a floating proving ground above the clouds with a glass edge you bank off, and camera pylons whose orange laser sheets are built from the same ray casts the rules use, so what looks lit is exactly what a watcher can see. Original synthesised sound and adaptive music.
+Choose **Hard** for the same arenas with a power meter only. You judge the banks and the release yourself. Neither screen shows an aiming guide, a predicted landing or a green release cue. Each mode has its own daily leaderboard and **Shot of the Day** replay.
 
-## Booth-ready
+In Normal, a bank earns 75 extra points at 70% cover or better. Perfect cover can earn another 75 for a second bank.
 
-- **Attract screen** with today's top five, and an automatic return to it after each run or 45 seconds without input.
-- **Live spectator screen** (`board.html`): open it in a second window, drag it to the other monitor, press F11. The queue watches the current run live (map, aim, live % hidden, the cloud, who got through) beside today's top 10. It talks to the game on the same machine with no network, and shows "NEXT UP: YOU" between players.
-- **Safe mode for any laptop.** If the machine has no 3D graphics (or only slow software drawing), the graphics driver resets, or the frame rate stays low, the game switches itself to a flat 2D renderer with identical rules and scores. Staff can switch by hand with Ctrl+Shift+G or from the staff panel; `?r=2d` forces it.
-- **Works offline** once loaded (installable web app with a service worker). Scores are stored locally.
-- **Hidden staff panel: Ctrl+Shift+O.** Today's runs, best and average; reset to title; open the spectator window; sound on/off; 3D or safe mode; download today's scores as CSV; clear today's board (two clicks).
-- **Soak tested:** 60 full runs back to back with GPU memory flat and no errors. A slow-laptop check (processor slowed four times) stays smooth, with no stutter between maps or on a throw.
-- **Three-letter tag entry** by mouse or keyboard, with a rank title for the run.
+In Hard, a perfect throw before time runs out earns a bonus for its **release window**. The game measures how early or late you could release on the rising charge and still save all five at the same angle, hitting the same walls in order. Each millisecond earns 4 points, up to 320 points at 80 ms, before the final multiplier.
 
-## How it works
+On *Off The Wall*, changing aim by just 4.35° widened that window from **35 ms to 105 ms**. Both throws saved all five. The wider one earned **180 more points**.
 
-- `src/core/`: pure, deterministic TypeScript. Ray casting against wall segments, the bouncing throw path, and sight-line coverage (`watchers x 24 points along the crossing`, each line classed as blocked by a wall, blocked by the cloud, or open). Score = cloud-blocked lines / (cloud-blocked + open).
-- `src/game/`: state machine, the 18-map pool and daily run, the 3D renderer (three.js) and the flat 2D renderer, synthesised Web Audio sound and music, HUD, local leaderboard, live spectator feed and the staff panel.
-- `tools/solve.ts` and `src/game/levelcheck.ts`: a level checker that tries every direction and power on each map. The tests use it to prove every map is solvable with a fair power window, that harder maps need a bank shot, and that parking the smoke on a turret is never the easy answer.
+[Watch the comparison at 1:34](https://youtu.be/RGXMe3QHBUQ?t=94) or [try the two throws](https://automationbot24x7.github.io/cloud-cover/?maps=over-the-top,over-the-top). Choose **Hard**. Aim about a third of the way along the top wall from the left and release near 1,140 power. Aim a little farther right on the second throw. Practice leaves both daily boards untouched.
+
+## Set up a booth
+
+Open the [game](https://automationbot24x7.github.io/cloud-cover/) and [board](https://automationbot24x7.github.io/cloud-cover/board.html) in two visible windows of the **same browser profile on one computer**. Move the board to the second monitor. Let both pages load online before disconnecting Wi-Fi. The production build caches the game for offline play, sends live updates through `BroadcastChannel` and stores scores in the browser.
+
+| At the booth | What to do |
+| --- | --- |
+| Someone walks away | The game returns to the title after 45 seconds without input during play. Score entry has its own countdown. |
+| Staff need the controls | Press **Ctrl+Shift+O** to open the operator panel. Select Normal or Hard to see today's stats, export scores as CSV or clear that board with confirmation. |
+| The laptop struggles with 3D | Press **Ctrl+Shift+G** to switch views or [start in 2D](https://automationbot24x7.github.io/cloud-cover/?r=2d). The flat view uses the same scoring rules and also serves as the automatic fallback. |
+
+## Inside the game
+
+- [Simulation](src/core/resolution.ts). Each scanner checks 24 points along the crossing. Walls remove sight lines from consideration. The fraction of remaining lines blocked by the cloud determines up to 800 base points. Time and mode bonuses come next.
+- [Rendering](src/game/render3d.ts). The 3D view uses Three.js. The [beam tests](tests/beams.test.ts) compare the lit crossing samples with the scoring calculation on all 18 arenas. The game synthesises its [sound effects](src/game/audio.ts) and [music](src/game/music.ts) with Web Audio.
+- [Booth test](tools/hard-browser.mjs). A separate automated offline run on integrated graphics alternated Normal and Hard for 60 games. It checked 360 throws, 30 saves, 30 skips and 60 resets across both screens.
 
 ## Built with JetBrains tools
 
-- **WebStorm** is the project's IDE. Shared run configurations are committed in `.idea/runConfigurations` (play, unit tests, build, level solver).
-- **Junie** did real, reviewable pieces of the build from written briefs, each committed on its own. The briefs are in `.junie/tasks/` and the project rules in `.junie/guidelines.md`:
-  1. the simulation core and its first 41 unit tests,
-  2. fixes after code review (a ray/segment bound bug that made walls act longer than drawn) plus regression tests,
-  3. the booth kit (staff panel, idle reset, offline install, leaderboard tests),
-  4. network-first page caching so updates reach booth laptops,
-  5. fixes for WebStorm's inspection findings,
-  6. fair rounds (a second watcher on two maps after the solver found a shortcut),
-  7. twelve new maps for the pool, every one passing the fairness tests,
-  8. the live spectator screen, run as an agent session in **JetBrains Air** inside WebStorm (record and screenshot in `docs/jetbrains/air-session-008.md`).
-- **WebStorm's code inspector**, run headless over `src/`, found 22 real issues (duplicated code, dead code, invalid CSS, grammar); after the fixes a second run found 3, which were then fixed. Results: `docs/inspections/`.
+WebStorm provided [shared run configurations](.idea/runConfigurations/) and [code inspections](docs/inspections/). Junie worked from **11 written task briefs**. Only [task 008](docs/jetbrains/air-session-008.md), the live spectator screen, ran in JetBrains Air.
 
-A longer write-up of the JetBrains workflow is in [`AI_SHOWCASE.md`](AI_SHOWCASE.md).
+- [009](.junie/tasks/009-human-fair-maps.md) retuned nine maps for fair release windows.
+- [010](.junie/tasks/010-release-hardening.md) strengthened score storage, midnight rollover, offline play and graphics fallback.
+- [011](.junie/tasks/011-hard-mode.md) added Hard scoring, separate boards and replays, and browser tests.
 
-## Run it locally
+[See all 11 tasks and how they were checked](AI_SHOWCASE.md) · [Read the illustrated workflow story](https://github.com/Automationbot24x7/cloud-cover/blob/workflow-story/story/README.md)
 
-Requires Node.js 20 or newer.
+## Run locally
 
-```bash
-npm install
-npm run dev      # play at the local address Vite prints
-npm test         # unit tests
-npm run solve    # check every level is solvable
-npm run build    # production build in dist/ (serve it from any static host or a USB stick)
+Use Node.js 22 and npm. Start the development server from the repository root.
+
+```sh
+npm ci
+npm run dev
 ```
 
-## Credits and notes
+Open the address Vite prints, then open `board.html` at the same address in a second window. Stop the server with Ctrl+C before running the checks below. To test offline play, load both pages from the production preview before disconnecting.
 
-- Design, levels and code by Rajeev. AI coding assistants (including Junie) and an image generator were used during development; generated art prompts are listed in `art-prompts/`.
-- All names, art and sound are original. The game is inspired by tactical shooters in general and uses no assets, names or maps from any existing game.
-- Fonts: Barlow and Barlow Condensed (SIL Open Font License).
-- Code licence: MIT (see `LICENSE`).
+```sh
+npm test           # 609 tests in 25 files on the submitted build
+npm run solve      # Check all 18 arenas and their release windows
+npm run build      # Type-check and build dist/
+npm run preview    # Serve the production build locally
+```
+
+## Credits and licence
+
+Rajeev guided the design, reviewed the game and proposed the power-only challenge. [Art prompts](art-prompts/) document the generated artwork. Barlow and Barlow Condensed are distributed under the SIL Open Font License. The code uses the [MIT licence](LICENSE).

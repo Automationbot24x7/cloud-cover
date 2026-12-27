@@ -1,93 +1,64 @@
 # How Cloud Cover was built with JetBrains tools
 
-Cloud Cover is a 90-second booth game: bank a smoke canister off the walls so its cloud hides a crossing from
-the watchers, then watch your squad of five run. This page is the honest story of how JetBrains tools shaped it:
-what each tool did, how its work was checked, and what it caught that we would have missed.
+[Play Cloud Cover](https://automationbot24x7.github.io/cloud-cover/) · [Watch the two throws](https://youtu.be/RGXMe3QHBUQ?t=94) · [Read the illustrated case study](https://github.com/Automationbot24x7/cloud-cover/blob/workflow-story/story/README.md)
 
-## The loop: brief, agent, proof, review
+One throw has to hide five chicks from the orange scanners. If two throws save all five, which one would you teach a teammate?
 
-Every agent task followed the same four steps, and every step left a file in this repository:
+Rajeev proposed keeping the power meter and taking away the aiming help. That became **Hard**. The design rewards a shot that still works if the next player releases a little earlier or later. Junie implemented the scoring rule, separate leaderboards and replays, and the tests that distinguish the two throws.
 
-1. **Brief.** A written task in `.junie/tasks/` saying what to build, which files may change, and what "done"
-   means. Project-wide rules live in `.junie/guidelines.md` (pure deterministic core, strict TypeScript, no new
-   dependencies, tests for every core module).
-2. **Agent.** Junie does the task in the project, inside WebStorm or from the command line.
-3. **Proof.** The task is only done when `npm run typecheck`, `npm test` and `npm run build` pass. For level
-   design, the proof is stronger: a solver tries every aim direction and power on every map (see below).
-4. **Review.** A human reads the diff, plays the result, and commits it on its own, so the history shows exactly
-   what each task changed (`git log --grep Junie`).
+## A test for a repeatable shot
 
-## Eight Junie tasks
+The [Hard brief](.junie/tasks/011-hard-mode.md) specified two throws on *Off The Wall* before implementation. The test holds the button for 950 ms and fixes the clock at five seconds remaining. Both throws hit the same wall. Only the aim changes.
 
-| # | Task | What it proved |
-|---|------|----------------|
-| 001 | Simulation core: ray casts, the bouncing throw, sight-line coverage, first 41 unit tests | A pure core is easy to hand to an agent and easy to verify |
-| 002 | Fixes from code review | Review found a ray and segment bound bug that made walls act longer than drawn; the fix came with regression tests |
-| 003 | Booth kit: staff panel, idle reset, offline install, leaderboard tests | The booth rules (auto reset, offline, second screen) as working code |
-| 004 | Network-first page caching | Review of 003 found booth laptops would never get updates; fixed |
-| 005 | Fixes for WebStorm's inspection findings | Static analysis as a to-do list for the agent |
-| 006 | Fair rounds | The solver found that parking the smoke on a single turret beat two maps; Junie redesigned them until the fairness tests passed |
-| 007 | Twelve new maps (18 in the pool) | Creative work held to hard rules: every new map had to pass the solver's fairness tests before it counted |
-| 008 | Live spectator screen, run in **JetBrains Air** | An agent session managed from WebStorm's Agent Sessions view, then reviewed and played before commit |
+| Aim | Winning releases | Window | Chicks safe | Normal score | Hard score |
+| --- | --- | --- | --- | --- | --- |
+| 300.30° | 919 to 954 ms | 35 ms | 5 of 5 | 975 | 955 |
+| 304.65° | 924 to 1,029 ms | 105 ms | 5 of 5 | 975 | 1,135 |
 
-## JetBrains Air: the spectator screen
+Release **20 ms later** and the first throw saves four. The second still saves all five. [Try the pair in practice](https://automationbot24x7.github.io/cloud-cover/?maps=over-the-top,over-the-top) by choosing **Hard**.
 
-The organisers featured JetBrains Air this year, and it fit the next real feature: a live second screen so the
-queue can watch the current run. The task brief went into `.junie/tasks/008-spectator-screen.md`; the session
-was started from WebStorm's Agent Sessions view (the bundled Air plugin), where the earlier Junie sessions for
-this project also appear. Record, prompt and screenshot: [`docs/jetbrains/air-session-008.md`](docs/jetbrains/air-session-008.md).
+The [live calculation](src/core/hard.ts) holds the angle fixed and finds the continuous interval on the first outward charge that keeps every sight line blocked with the same wall contacts in order. The [reference test](tests/hard.test.ts#L148-L189) checks the result against a slower scan in one-millisecond steps.
 
-What we liked: the session list keeps every agent task for the project in one place next to the code, and the
-agent's summary lists every file it touched with line counts, which made review quick. What we learned: two
-sessions picked up the same prompt and ran side by side; both finished cleanly on the same files, but next time
-we will start one session and watch the list.
+Hard awards 4 points per millisecond up to 80 ms. That gives the two shots 140 and 320 bonus points respectively. The **1.5x final round** multiplier applies after bonuses in both modes.
 
-Human review after the session: played a round with the spectator board open in a second window, checked the
-board returned to its attract card after the game closed, and fixed one label.
+## The 11 Junie tasks
 
-## WebStorm: inspections as a second reviewer
+Each number links to its written brief. The [project guidelines](.junie/guidelines.md) keep simulation code independent of the browser so the rules can be tested directly.
 
-WebStorm is the project's IDE. Shared run configurations are committed in `.idea/runConfigurations` (play, tests,
-build, level solver). Its code inspector was also run headless over `src/`:
+| Brief | What Junie built or changed |
+| --- | --- |
+| [001](.junie/tasks/001-core-simulation.md) | Built the simulation for wall intersections, bounces and sight lines, with the first 41 tests. |
+| [002](.junie/tasks/002-review-fixes.md) | Fixed rays hitting walls beyond their endpoints and added regression tests. |
+| [003](.junie/tasks/003-booth-kit.md) | Added the staff panel, idle reset, offline installation and leaderboard tests. |
+| [004](.junie/tasks/004-cache-updates.md) | Made page requests try the network first so returning booth laptops can pick up updates while retaining an offline fallback. |
+| [005](.junie/tasks/005-inspection-fixes.md) | Addressed WebStorm findings, including duplicate leaderboard code, unused code and CSS issues. |
+| [006](.junie/tasks/006-fair-rounds.md) | Added a second scanner to two maps where a cloud parked beside one scanner could hide the crossing. |
+| [007](.junie/tasks/007-map-pool.md) | Added 12 maps to bring the pool to 18 across five difficulty tiers. |
+| [008](.junie/tasks/008-spectator-screen.md) | Built the live spectator screen, including the snapshot for a board opened mid-run. This was the only task run in JetBrains Air. |
+| [009](.junie/tasks/009-human-fair-maps.md) | Retuned nine maps for fair release windows and measured the time available for a successful throw. |
+| [010](.junie/tasks/010-release-hardening.md) | Hardened score storage, midnight rollover, offline loading and graphics fallback. |
+| [011](.junie/tasks/011-hard-mode.md) | Implemented Hard scoring, separate boards and replays, and browser tests for both modes. |
 
-- **Run 1:** 22 real findings (duplicated code, dead code, invalid CSS, comment grammar). Junie task 005 fixed them.
-- **Run 2:** 3 findings left, fixed directly in the editor.
+## How the work was checked
 
-Reports: `docs/inspections/`. A practical note for anyone repeating this: a crashed headless run can leave a lock
-behind in the IDE's system folder; pointing the run at its own system path (`inspections/headless.properties`)
-avoids it.
+Rajeev reviewed the game and guided design decisions. Another AI coding assistant handled the visual redesign, wrote the Hard mode brief and reviewed Junie's implementation. The checks varied by task. They included AI-assisted code review, automated tests, recorded play and targeted manual checks.
 
-## The solver: proof for level design
+**WebStorm.** The [shared configurations](.idea/runConfigurations/) run the game, tests, build and level solver. [Two recorded inspection runs](docs/inspections/) show how the code changed. For example, WebStorm flagged duplicate leaderboard rendering. Task 005 moved it into [one shared function](src/game/boardRows.ts), and the duplicate finding cleared on the second run.
 
-The most useful idea in the project was making "is this map fair?" a test instead of an opinion.
-`src/game/levelcheck.ts` tries every aim direction (half-degree steps) and power on a map and reports the best
-cover with no bounce, one bounce and more. `tests/levels.test.ts` then requires, for every map in the pool:
+**JetBrains Air.** Task 008 started from WebStorm's Agent Sessions view. The [session record and screenshot](docs/jetbrains/air-session-008.md) document the manual check with the game in one window and the board in another. The board followed a throw and returned to its idle view after the game closed. The review also caught a repeated percent sign in the coverage label.
 
-- a perfect cover exists, with a power window wide enough for a fan's hand;
-- from tier 3 up, a straight throw cannot do it (a bank shot is needed);
-- from tier 2 up, smoke parked on a turret is never the easy answer.
+**Map checks.** The [solver](src/game/levelcheck.ts) samples angles and powers, then refines promising routes. The [level tests](tests/levels.test.ts) check minimum playable windows from 350 ms in tier 1 down to 80 ms in tier 5. The [Hard tests](tests/hard-maps.test.ts) also check that all 18 maps have a route worth the full window bonus in 3D and in the flat view.
 
-This is what let an agent design twelve maps safely: it could not hand in a map that failed. The same tests
-caught two of our own hand-made maps (task 006).
+**Junie CLI.** Junie built Hard from the task 011 brief in three commits covering [scoring](https://github.com/Automationbot24x7/cloud-cover/commit/61487039f5b55bef7b07b73d268a9b1d781714fe), [play and standings](https://github.com/Automationbot24x7/cloud-cover/commit/f7bd9ce4248a2bcf8f630463b95be69f76eaa96e) and [browser tests](https://github.com/Automationbot24x7/cloud-cover/commit/cbbaf0ad7d48580ba875fdcee55b722909677a37).
 
-The same idea later caught a mismatch a person spotted on screen. A play-tester asked how a throw could score
-"PERFECT COVER" while a camera beam still seemed to touch the crossing. The score was right; the 3D beams were drawn
-a little wider than the sight lines the score counts. The beams are now drawn from the very same sample points, and
-`tests/beams.test.ts` checks, on all 18 maps and a grid of throws, that a point on the crossing is lit exactly when
-the score counts it as seen. What the player sees is now tested to equal what the game scores.
+With 1,006 test scores on each board, a review found two storage reads per frame. The first fix removed those reads, but the Hard leader stayed on screen when the board returned to Normal.
 
-## By the numbers
+The next check gave each mode a different leader. After Junie corrected the refresh, the score went from **6,105** in Normal to **7,010** in Hard and back to **6,105**. Across 379 frames of Hard standings, the board made zero repeated storage reads. Checking the score as well as the read count caught a problem that a speed measurement alone would have missed.
 
-- 8 Junie tasks, each with a written brief and its own commit; the last one run through JetBrains Air.
-- 156 unit tests; 18 maps, each proven fair by the solver, and the picture proven to match the score on every map.
-- 22 inspection findings fixed, then 3, then 0.
-- 60 full runs back to back in an automated soak test, with GPU memory flat and no errors.
-- A slow-laptop check: smooth with the processor slowed four times; a machine without usable graphics switches
-  itself to the flat view.
+## Reproduce the checks
 
-## Who decided what
+Start with the [local setup](README.md#run-locally).
 
-The developer picked the concept, approved each direction (3D look, sound, map pool, spectator screen) and played
-every build. Other AI coding assistants also helped outside JetBrains tools, as the README notes. Junie's part is
-the eight tasks above, each traceable from brief to commit; the tests and the solver decided whether its work was
-right before anything was merged.
+- `npm test` passed **609 tests in 25 files** on the submitted build.
+- `npm run solve` reports the release windows and bank routes for the 18 arenas.
+- After `npm run build`, run `node tools/hard-browser.mjs --only=series --sessions=60` with Node.js 22 and Chrome. Set `CHROME_PATH` to the browser executable if needed. The [browser test](tools/hard-browser.mjs) runs separately from Vitest. The recorded offline series completed 60 games with 30 saves, 30 skips and 60 resets using automated input.
